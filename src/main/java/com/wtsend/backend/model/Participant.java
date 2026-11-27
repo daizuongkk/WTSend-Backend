@@ -41,11 +41,11 @@ public class Participant implements Serializable {
   Long id;
 
   @ManyToOne(fetch = FetchType.LAZY)
-  @JoinColumn(name = "conversationId")
+  @JoinColumn(name = "conversationId", unique = true)
   private Conversation conversation;
 
   @ManyToOne(fetch = FetchType.LAZY)
-  @JoinColumn(name = "userId")
+  @JoinColumn(name = "userId", unique = true)
   User user;
 
   Instant lastReadAt;

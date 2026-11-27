@@ -46,6 +46,20 @@ public class MediaService implements IMediaService {
   private static final Duration PUT_TTL = Duration.ofMinutes(10);
   private static final Duration GET_TTL = Duration.ofMinutes(10);
 
+  @Override
+  public Media getSendable(String userId, UUID mediaId) {
+    Media m = repo.findById(mediaId)
+        .orElseThrow(() -> new AppException(ErrorCode.MEDIA_NOT_FOUND).withDetail("id=" + mediaId));
+
+    if (!m.getOwnerId().equals(userId))
+      throw new AppException(ErrorCode.NOT_MEDIA_OWNER);
+
+    if (m.getStatus() != MediaStatus.READY)
+      throw new AppException(ErrorCode.MEDIA_NOT_READY);
+
+    return m;
+  }
+
   private static final Map<String, String> EXT = Map.of(
       "image/jpeg", ".jpg", "image/png", ".png", "image/webp", ".webp",
       "video/mp4", ".mp4", "application/pdf", ".pdf");

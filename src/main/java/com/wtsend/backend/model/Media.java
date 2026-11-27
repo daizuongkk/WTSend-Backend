@@ -3,11 +3,14 @@ package com.wtsend.backend.model;
 import java.time.Instant;
 import java.util.UUID;
 
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import com.wtsend.backend.dto.request.InitUploadRequest;
 import com.wtsend.backend.model.enums.MediaStatus;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EntityListeners;
 import jakarta.persistence.EnumType;
@@ -41,7 +44,12 @@ public class Media {
   private Integer height;
   private Integer durationSec;
   private String failReason;
+
+  @CreatedDate
+  @Column(updatable = false)
   private Instant createdAt;
+
+  @LastModifiedDate
   private Instant updatedAt;
 
   public static Media pending(UUID id, String ownerId, InitUploadRequest req, String key) {

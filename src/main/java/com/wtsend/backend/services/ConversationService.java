@@ -174,7 +174,7 @@ public class ConversationService implements IConversationService {
 
   }
 
-  private Conversation createNewDirectConversation(User sender, User recipient) {
+  public Conversation createNewDirectConversation(User sender, User recipient) {
     Conversation convo = new Conversation();
     convo.setType(ConversationType.DIRECT);
 
@@ -188,7 +188,7 @@ public class ConversationService implements IConversationService {
     return convo;
   }
 
-  private Participant createParticipant(User user, Conversation convo) {
+  public Participant createParticipant(User user, Conversation convo) {
     return Participant.builder()
         .user(user)
         .conversation(convo)

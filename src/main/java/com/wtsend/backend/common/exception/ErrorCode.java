@@ -98,7 +98,8 @@ public enum ErrorCode {
       "Media not found"),
   MEDIA_SIZE_MISMACTH(7005, HttpStatus.BAD_REQUEST,
       "Media size mismacth"),
-  NOT_MEDIA_OWNER(7006, HttpStatus.FORBIDDEN, "You are not media owner");
+  NOT_MEDIA_OWNER(7006, HttpStatus.FORBIDDEN, "You are not media owner"),
+  MEDIA_NOT_READY(7007, HttpStatus.CONFLICT, "Media not ready to send");
 
   private final int code;
   private final HttpStatus status;

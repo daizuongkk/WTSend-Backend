@@ -1,6 +1,8 @@
 package com.wtsend.backend.dto.request;
 
-import com.wtsend.backend.dto.MediaRequest;
+import java.util.UUID;
+
+import com.wtsend.backend.dto.MessageType;
 
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -8,6 +10,7 @@ import lombok.Builder;
 
 @Builder
 public record SendGroupMessageRequest(
+    @NotNull(message = "Client message id is required") UUID clientMessageId,
 
     @NotNull(message = "Conversation Id is required") Long conversationId,
 
@@ -17,8 +20,8 @@ public record SendGroupMessageRequest(
      * 500 rather than a 400.
      */
     @Size(max = 16000, message = "content is too long") String content,
-
-    MediaRequest mediaRequest
+    @NotNull(message = "Message type is required") MessageType type,
+    UUID mediaId
 
 ) {
 }

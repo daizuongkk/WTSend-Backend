@@ -3,6 +3,8 @@ package com.wtsend.backend.services;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.CannotAcquireLockException;
@@ -27,11 +29,9 @@ import com.wtsend.backend.event.NewMessageEvent;
 import com.wtsend.backend.libs.ConversationMapper;
 import com.wtsend.backend.libs.MessageCursor;
 import com.wtsend.backend.libs.MessageMapper;
-import com.wtsend.backend.libs.utils.MessageHelper;
 import com.wtsend.backend.model.Conversation;
+import com.wtsend.backend.model.Media;
 import com.wtsend.backend.model.Message;
-import com.wtsend.backend.model.Participant;
-import com.wtsend.backend.model.User;
 import com.wtsend.backend.model.enums.ConversationType;
 import com.wtsend.backend.repository.ConversationRepository;
 import com.wtsend.backend.repository.FriendRepository;
@@ -58,6 +58,8 @@ public class MessageService implements IMessageService {
   MessageMapper messageMapper;
   ParticipantRepository participantRepo;
   ApplicationEventPublisher applicationEventPublisher;
+  ConversationService conversationService;
+  MediaService mediaService;
 
   @Override
   @Retryable(retryFor = { CannotAcquireLockException.class,
@@ -70,64 +72,62 @@ public class MessageService implements IMessageService {
 
     String recipientId = request.recipientId();
 
+    if (senderId.equals(recipientId))
+      throw new AppException(ErrorCode.CANNOT_CONVERSE_WITH_SELF).withDetail("senderId=" + senderId);
+
     if (!friendRepo.existsFriendship(senderId, recipientId))
       throw new AppException(ErrorCode.NOT_FRIENDS).withDetail("recipientId=" + recipientId);
 
-    User recipient = userRepository.findById(recipientId)
-        .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND).withDetail("id=" + recipientId));
+    Conversation conversation = (request.conversationId() == null)
+        ? findOrCreateDirect(senderId, recipientId)
+        : verifyExistingDirect(request.conversationId(), senderId, recipientId);
 
-    User sender = userRepository.findById(senderId)
-        .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND).withDetail("id=" + senderId));
+    Optional<Message> dup = messageRepo.findByConversationIdAndSender_IdAndClientMessageId(
+        conversation.getId(), senderId, request.clientMessageId());
 
-    Long requestedId = request.conversationId();
+    if (dup.isPresent())
+      return messageMapper.toResponse(dup.get());
 
-    Conversation conversation;
-    if (requestedId == null) {
-
-      conversation = conversationRepo
-          .findByDirectKey(Conversation.directKeyOf(senderId, recipientId))
-          .orElseGet(() -> conversationRepo.save(createNewDirectConversation(sender, recipient)));
-    } else {
-
-      Conversation existing = conversationRepo.findByIdWithGraph(requestedId)
-          .orElseThrow(() -> new AppException(ErrorCode.CONVERSATION_NOT_FOUND)
-              .withDetail("id=" + requestedId));
-      if (existing.getType() != ConversationType.DIRECT)
-        throw new AppException(ErrorCode.CONVERSATION_INVALID_TYPE);
-      MessageHelper.checkMembership(existing, sender);
-      MessageHelper.checkMembership(existing, recipient);
-      conversation = existing;
-    }
-
-    Message message = Message.builder()
-        .sender(sender)
+    Message message = messageRepo.save(Message.builder()
+        .sender(userRepository.getReferenceById(senderId))
         .conversation(conversation)
+        .type(request.type())
+        .clientMessageId(request.clientMessageId())
         .content(request.content())
-        .build();
-    messageRepo.save(message);
+        .media(resolveMedia(request.mediaId(), senderId))
+        .build());
 
     return publishNewMessage(conversation, message, senderId);
   }
 
-  private Conversation createNewDirectConversation(User sender, User recipient) {
-    Conversation convo = new Conversation();
-    convo.setType(ConversationType.DIRECT);
+  private Media resolveMedia(UUID mediaId, String senderId) {
+    if (mediaId == null)
+      return null;
 
-    Participant p1 = new Participant();
-    p1.setUser(sender);
-    p1.setConversation(convo);
-    p1.setUnreadCounts(0L);
+    Media m = mediaService.getSendable(senderId, mediaId);
 
-    Participant p2 = new Participant();
-    p2.setUser(recipient);
-    p2.setConversation(convo);
-    p2.setUnreadCounts(0L);
+    if (messageRepo.existsByMediaId(mediaId))
+      throw new AppException(ErrorCode.MEDIA_NOT_READY);
 
-    convo.setDirectKey(Conversation.directKeyOf(sender.getId(), recipient.getId()));
-    convo.setParticipants(new ArrayList<>(List.of(p1, p2)));
-    convo.setLastMessageAt(Instant.now());
+    return m;
+  }
 
-    return convo;
+  private Conversation findOrCreateDirect(String senderId, String recipientId) {
+    return conversationRepo.findByDirectKey(Conversation.directKeyOf(senderId, recipientId))
+        .orElseGet(() -> conversationRepo.save(conversationService.createNewDirectConversation(
+            userRepository.getReferenceById(senderId),
+            userRepository.getReferenceById(recipientId))));
+  }
+
+  private Conversation verifyExistingDirect(Long id, String a, String b) {
+    if (conversationRepo.isMembersOf(id, ConversationType.DIRECT, a, b))
+      return conversationRepo.getReferenceById(id);
+    Conversation c = conversationRepo.findById(id).orElseThrow(() -> new AppException(ErrorCode.CONVERSATION_NOT_FOUND)
+        .withDetail("id=" + id));
+    if (c.getType() != ConversationType.DIRECT)
+      throw new AppException(ErrorCode.CONVERSATION_INVALID_TYPE);
+
+    return c;
   }
 
   @Override
@@ -138,23 +138,21 @@ public class MessageService implements IMessageService {
 
     // WithGraph because checkMembership walks the participants and their users,
     // and a group is where that N+1 actually hurt.
-    Conversation conversation = conversationRepo.findByIdWithGraph(conversationId)
+    Conversation conversation = conversationRepo.findById(conversationId)
         .orElseThrow(() -> new AppException(ErrorCode.CONVERSATION_NOT_FOUND).withDetail("id=" + conversationId));
 
-    if (!conversation.getType().equals(ConversationType.GROUP))
+    if (conversation.getType() != ConversationType.GROUP)
       throw new AppException(ErrorCode.CONVERSATION_INVALID_TYPE);
 
-    User sender = userRepository.findById(senderId)
-        .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND).withDetail("id=" + senderId));
+    participantRepo.existsByConversationIdAndUserId(conversationId, senderId);
 
-    MessageHelper.checkMembership(conversation, sender);
-
-    Message message = Message
-        .builder()
-        .sender(sender)
+    Message message = messageRepo.save(Message.builder()
+        .sender(userRepository.getReferenceById(senderId))
         .conversation(conversation)
+        .clientMessageId(request.clientMessageId())
         .content(request.content())
-        .build();
+        .media(resolveMedia(request.mediaId(), senderId))
+        .build());
     messageRepo.save(message);
 
     return publishNewMessage(conversation, message, senderId);
