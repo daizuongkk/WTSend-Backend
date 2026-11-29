@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -25,10 +26,10 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Pageable;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import com.wtsend.backend.common.exception.AppException;
 import com.wtsend.backend.common.exception.ErrorCode;
+import com.wtsend.backend.dto.MessageType;
 import com.wtsend.backend.dto.request.SendDirectMessageRequest;
 import com.wtsend.backend.dto.response.ConversationResponse;
 import com.wtsend.backend.dto.response.MessageResponse;
@@ -107,11 +108,14 @@ class MessageServiceTest {
       String recipientId,
       Long conversationId,
       String content) {
-    return new SendDirectMessageRequest(
-        recipientId,
-        conversationId,
-        content,
-        null);
+
+    return SendDirectMessageRequest.builder()
+        .clientMessageId(UUID.randomUUID())
+        .recipientId(recipientId)
+        .conversationId(conversationId)
+        .content(content)
+        .type(MessageType.TEXT)
+        .build();
   }
 
   private static Conversation directConversationOf(User... members) {

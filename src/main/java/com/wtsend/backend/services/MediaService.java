@@ -50,7 +50,8 @@ public class MediaService implements IMediaService {
   private static final long MB = 1024L * 1024;
 
   private static final Map<MediaType, String> EXT = Map.of(
-      MediaType.JPEG, ".jpg",
+      MediaType.create("image", "jpg"), ".jpg",
+      MediaType.JPEG, ".jpeg",
       MediaType.PNG, ".png",
       MediaType.WEBP, ".webp",
       MediaType.MP4_VIDEO, ".mp4",

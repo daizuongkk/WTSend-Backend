@@ -7,7 +7,6 @@ import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
-import com.google.common.net.MediaType;
 import com.wtsend.backend.dto.request.InitUploadRequest;
 import com.wtsend.backend.model.enums.MediaStatus;
 
@@ -35,7 +34,7 @@ public class Media {
   private UUID id;
   private String ownerId;
   private String originalName;
-  private MediaType mediaType;
+  private String mediaType;
   private String contentType;
   private Long sizeBytes;
   private String storageKey;
