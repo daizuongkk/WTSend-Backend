@@ -31,7 +31,7 @@ import software.amazon.awssdk.services.s3.S3Client;
 public class MediaUploadedListener {
   private final MediaRepository repo;
   private final S3Client s3;
-  private final Tika tika = new Tika();
+  private final Tika tika;
 
   @Value("${aws.s3.bucket-name}")
   private String bucket;

@@ -1,13 +1,16 @@
 package com.wtsend.backend.dto.request;
 
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+
 /**
  * InitUploadRequest
  */
 public record InitUploadRequest(
 
-    String fileName,
-    String contentType,
-    Long size
+    @NotBlank String fileName,
+    @NotBlank String contentType,
+    @NotNull Long size
 
 ) {
 

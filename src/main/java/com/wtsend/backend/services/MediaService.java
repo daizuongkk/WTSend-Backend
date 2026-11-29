@@ -5,12 +5,15 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
+import com.google.common.net.HttpHeaders;
+import com.google.common.net.MediaType;
 import com.wtsend.backend.common.exception.AppException;
 import com.wtsend.backend.common.exception.ErrorCode;
 import com.wtsend.backend.dto.request.InitUploadRequest;
@@ -28,7 +31,6 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
-import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
@@ -45,6 +47,22 @@ public class MediaService implements IMediaService {
 
   private static final Duration PUT_TTL = Duration.ofMinutes(10);
   private static final Duration GET_TTL = Duration.ofMinutes(10);
+  private static final long MB = 1024L * 1024;
+
+  private static final Map<MediaType, String> EXT = Map.of(
+      MediaType.JPEG, ".jpg",
+      MediaType.PNG, ".png",
+      MediaType.WEBP, ".webp",
+      MediaType.MP4_VIDEO, ".mp4",
+      MediaType.PDF, ".pdf");
+
+  private long maxSizeFor(MediaType t) {
+    if (t.is(Objects.requireNonNull(MediaType.ANY_IMAGE_TYPE)))
+      return 10 * MB;
+    if (t.is(Objects.requireNonNull(MediaType.ANY_VIDEO_TYPE)))
+      return 100 * MB;
+    return 20 * MB;
+  }
 
   @Override
   public Media getSendable(String userId, UUID mediaId) {
@@ -60,37 +78,29 @@ public class MediaService implements IMediaService {
     return m;
   }
 
-  private static final Map<String, String> EXT = Map.of(
-      "image/jpeg", ".jpg", "image/png", ".png", "image/webp", ".webp",
-      "video/mp4", ".mp4", "application/pdf", ".pdf");
-
-  private long maxSizeFor(String ct) {
-    if (ct.startsWith("image/"))
-      return 10L * 1024 * 1024;
-    if (ct.startsWith("video/"))
-      return 100L * 1024 * 1024;
-    return 20L * 1024 * 1024;
-  }
-
+  @SuppressWarnings("null")
   public InitUploadResponse initUpload(String userId, InitUploadRequest req) {
-    if (!EXT.containsKey(req.contentType()) || req.size() > maxSizeFor(req.contentType()))
+    MediaType contentType = MediaType.parse(req.contentType());
+    if (!EXT.containsKey(contentType)
+        || req.size() > maxSizeFor(contentType))
       throw new AppException(ErrorCode.INVALID_REQUEST);
 
     UUID id = UUID.randomUUID();
-    String key = "media/%s/%s%s".formatted(LocalDate.now(ZoneId.systemDefault()), id, EXT.get(req.contentType()));
+    String key = "media/%s/%s%s".formatted(LocalDate.now(ZoneId.systemDefault()), id, EXT.get(contentType));
     repo.save(Media.pending(id, userId, req, key));
 
-    PutObjectRequest put = PutObjectRequest.builder()
-        .bucket(bucket).key(key)
-        .contentType(req.contentType())
-        .contentLength(req.size())
-        .build();
-
     String url = presigner.presignPutObject(r -> r
-        .signatureDuration(PUT_TTL).putObjectRequest(put)).url().toString();
+        .signatureDuration(PUT_TTL)
+        .putObjectRequest(p -> p
+            .bucket(bucket)
+            .key(key)
+            .contentType(req.contentType())
+            .contentLength(req.size())))
+        .url()
+        .toString();
 
     return new InitUploadResponse(id, url, "PUT",
-        Map.of("Content-Type", req.contentType()),
+        Map.of(HttpHeaders.CONTENT_TYPE, req.contentType()),
         Instant.now().plus(PUT_TTL));
   }
 
@@ -99,7 +109,7 @@ public class MediaService implements IMediaService {
   public MediaResponse completeUpload(String userId, UUID id) {
     Media m = repo.findByIdAndOwnerId(id, userId).orElseThrow(() -> new AppException(ErrorCode.MEDIA_NOT_FOUND));
     if (m.getStatus() != MediaStatus.PENDING)
-      return toResponse(m); // idempotent
+      return toResponse(m);
 
     HeadObjectResponse head;
     try {
@@ -134,8 +144,13 @@ public class MediaService implements IMediaService {
   }
 
   public String presignGet(String key) {
-    GetObjectRequest get = GetObjectRequest.builder().bucket(bucket).key(key).build();
     return presigner.presignGetObject(r -> r
-        .signatureDuration(GET_TTL).getObjectRequest(get)).url().toString();
+        .signatureDuration(GET_TTL)
+        .getObjectRequest(g -> g
+            .bucket(bucket)
+            .key(key)
+            .build()))
+        .url()
+        .toString();
   }
 }
