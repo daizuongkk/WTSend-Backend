@@ -44,7 +44,6 @@ public class MediaUploadedListener {
       return;
 
     try {
-      // 1. Magic bytes: đọc 8KB đầu, xác định loại THẬT của file
       byte[] head = s3.getObjectAsBytes(b -> b.bucket(bucket)
           .key(m.getStorageKey()).range("bytes=0-8191")).asByteArray();
       if (!tika.detect(head).equals(m.getContentType())) {
@@ -52,7 +51,6 @@ public class MediaUploadedListener {
         return;
       }
 
-      // 2. Ảnh: lấy kích thước + tạo thumbnail
       if (m.getContentType().startsWith("image/")) {
         byte[] full = s3.getObjectAsBytes(b -> b.bucket(bucket)
             .key(m.getStorageKey())).asByteArray();

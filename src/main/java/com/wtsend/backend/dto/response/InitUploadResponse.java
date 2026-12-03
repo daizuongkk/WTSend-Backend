@@ -4,10 +4,12 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 
+import org.springframework.http.HttpMethod;
+
 public record InitUploadResponse(
     UUID mediaId,
     String uploadUrl,
-    String method,
+    HttpMethod method,
     Map<String, String> headers,
     Instant expiresAt) {
 }

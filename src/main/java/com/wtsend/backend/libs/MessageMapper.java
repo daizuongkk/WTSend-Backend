@@ -15,6 +15,7 @@ import lombok.RequiredArgsConstructor;
 public class MessageMapper {
 
   private final UserUtils userUtils;
+  private final MediaMapper mediaMapper;
 
   public LastMessage toLastMessage(Message message) {
     return LastMessage.builder().id(message.getId()).content(message.getContent())
@@ -22,6 +23,7 @@ public class MessageMapper {
         .sender(Sender.builder().id(message.getSender().getId())
             .avatarUrl(message.getSender().getAvatarUrl())
             .displayName(message.getSender().getDisplayName()).build())
+        .media(null)
         .build();
   }
 
@@ -34,9 +36,10 @@ public class MessageMapper {
             .getSender()))
         .conversationId(message.getConversation().getId())
 
-        .media(null)
-        .createdAt(null)
-        .updatedAt(null)
+        .media(
+            mediaMapper.toResponse(message.getMedia()))
+        .createdAt(message.getCreatedAt())
+        .updatedAt(message.getUpdatedAt())
         .build();
   }
 

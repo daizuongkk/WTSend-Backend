@@ -12,9 +12,16 @@ import org.springframework.data.repository.query.Param;
 
 import com.wtsend.backend.model.Message;
 
-import jakarta.validation.constraints.NotBlank;
-
 public interface MessageRepository extends JpaRepository<Message, Long> {
+  @Query("""
+      select m from Message m
+        join fetch m.media
+       where m.id = :messageId
+         and exists (select 1 from Participant p
+                      where p.conversation.id = m.conversation.id and p.user.id = :userId)
+      """)
+  Optional<Message> findViewableWithMedia(@Param("messageId") Long messageId,
+      @Param("userId") String userId);
 
   /**
    * Newest page of a conversation. Ordered by {@code (createdAt, id)} so the

@@ -25,6 +25,7 @@ import com.wtsend.backend.dto.response.ConversationResponse;
 import com.wtsend.backend.dto.response.LastMessage;
 import com.wtsend.backend.dto.response.MessageResponse;
 import com.wtsend.backend.dto.response.MessagesResponse;
+import com.wtsend.backend.dto.response.PresignedUrlResponse;
 import com.wtsend.backend.event.NewMessageEvent;
 import com.wtsend.backend.libs.ConversationMapper;
 import com.wtsend.backend.libs.MessageCursor;
@@ -38,6 +39,7 @@ import com.wtsend.backend.repository.FriendRepository;
 import com.wtsend.backend.repository.MessageRepository;
 import com.wtsend.backend.repository.ParticipantRepository;
 import com.wtsend.backend.repository.UserRepository;
+import com.wtsend.backend.services.interfaces.IConversationService;
 import com.wtsend.backend.services.interfaces.IMessageService;
 
 import lombok.AccessLevel;
@@ -58,8 +60,16 @@ public class MessageService implements IMessageService {
   MessageMapper messageMapper;
   ParticipantRepository participantRepo;
   ApplicationEventPublisher applicationEventPublisher;
-  ConversationService conversationService;
+  IConversationService conversationService;
   MediaService mediaService;
+
+  @Override
+  public PresignedUrlResponse getAttachmentUrl(Long messageId, String userId) {
+    Message m = messageRepo.findViewableWithMedia(messageId, userId)
+        .orElseThrow(() -> new AppException(ErrorCode.MESSAGE_NOT_FOUND));
+
+    return mediaService.getPrsignedUrl(m.getMedia());
+  }
 
   @Override
   @Retryable(retryFor = { CannotAcquireLockException.class,
@@ -100,6 +110,34 @@ public class MessageService implements IMessageService {
     return publishNewMessage(conversation, message, senderId);
   }
 
+  @Override
+  @Retryable(retryFor = { CannotAcquireLockException.class,
+      PessimisticLockingFailureException.class }, maxAttempts = 3, backoff = @Backoff(delay = 100, multiplier = 2))
+  public MessageResponse sendGroupMessage(SendGroupMessageRequest request, String senderId) {
+    Long conversationId = request.conversationId();
+
+    // WithGraph because checkMembership walks the participants and their users,
+    // and a group is where that N+1 actually hurt.
+    Conversation conversation = conversationRepo.findById(conversationId)
+        .orElseThrow(() -> new AppException(ErrorCode.CONVERSATION_NOT_FOUND).withDetail("id=" + conversationId));
+
+    if (conversation.getType() != ConversationType.GROUP)
+      throw new AppException(ErrorCode.CONVERSATION_INVALID_TYPE);
+
+    participantRepo.existsByConversationIdAndUserId(conversationId, senderId);
+
+    Message message = messageRepo.save(Message.builder()
+        .sender(userRepository.getReferenceById(senderId))
+        .conversation(conversation)
+        .clientMessageId(request.clientMessageId())
+        .content(request.content())
+        .media(resolveMedia(request.mediaId(), senderId))
+        .build());
+    messageRepo.save(message);
+
+    return publishNewMessage(conversation, message, senderId);
+  }
+
   private Media resolveMedia(UUID mediaId, String senderId) {
     if (mediaId == null)
       return null;
@@ -128,34 +166,6 @@ public class MessageService implements IMessageService {
       throw new AppException(ErrorCode.CONVERSATION_INVALID_TYPE);
 
     return c;
-  }
-
-  @Override
-  @Retryable(retryFor = { CannotAcquireLockException.class,
-      PessimisticLockingFailureException.class }, maxAttempts = 3, backoff = @Backoff(delay = 100, multiplier = 2))
-  public MessageResponse sendGroupMessage(SendGroupMessageRequest request, String senderId) {
-    Long conversationId = request.conversationId();
-
-    // WithGraph because checkMembership walks the participants and their users,
-    // and a group is where that N+1 actually hurt.
-    Conversation conversation = conversationRepo.findById(conversationId)
-        .orElseThrow(() -> new AppException(ErrorCode.CONVERSATION_NOT_FOUND).withDetail("id=" + conversationId));
-
-    if (conversation.getType() != ConversationType.GROUP)
-      throw new AppException(ErrorCode.CONVERSATION_INVALID_TYPE);
-
-    participantRepo.existsByConversationIdAndUserId(conversationId, senderId);
-
-    Message message = messageRepo.save(Message.builder()
-        .sender(userRepository.getReferenceById(senderId))
-        .conversation(conversation)
-        .clientMessageId(request.clientMessageId())
-        .content(request.content())
-        .media(resolveMedia(request.mediaId(), senderId))
-        .build());
-    messageRepo.save(message);
-
-    return publishNewMessage(conversation, message, senderId);
   }
 
   /**

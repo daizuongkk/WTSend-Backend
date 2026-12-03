@@ -10,6 +10,7 @@ import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpMethod;
 import org.springframework.stereotype.Service;
 
 import com.google.common.net.HttpHeaders;
@@ -19,16 +20,18 @@ import com.wtsend.backend.common.exception.ErrorCode;
 import com.wtsend.backend.dto.request.InitUploadRequest;
 import com.wtsend.backend.dto.response.InitUploadResponse;
 import com.wtsend.backend.dto.response.MediaResponse;
+import com.wtsend.backend.dto.response.PresignedUrlResponse;
 import com.wtsend.backend.event.MediaUploadedEvent;
+import com.wtsend.backend.libs.MediaMapper;
 import com.wtsend.backend.model.Media;
 import com.wtsend.backend.model.enums.MediaStatus;
 import com.wtsend.backend.repository.MediaRepository;
 import com.wtsend.backend.services.interfaces.IMediaService;
+import com.wtsend.backend.services.interfaces.IStorageService;
 
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import software.amazon.awssdk.services.s3.S3Client;
-import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.S3Exception;
@@ -37,32 +40,26 @@ import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 @Service
 @RequiredArgsConstructor
 public class MediaService implements IMediaService {
+  private final IStorageService s3Service;
   private final S3Presigner presigner;
   private final S3Client s3;
   private final MediaRepository repo;
   private final ApplicationEventPublisher events;
-
+  private final MediaMapper mediaMapper;
   @Value("${aws.s3.bucket-name}")
   private String bucket;
 
   private static final Duration PUT_TTL = Duration.ofMinutes(10);
   private static final Duration GET_TTL = Duration.ofMinutes(10);
+
   private static final long MB = 1024L * 1024;
 
-  private static final Map<MediaType, String> EXT = Map.of(
-      MediaType.create("image", "jpg"), ".jpg",
-      MediaType.JPEG, ".jpeg",
-      MediaType.PNG, ".png",
-      MediaType.WEBP, ".webp",
-      MediaType.MP4_VIDEO, ".mp4",
-      MediaType.PDF, ".pdf");
+  public PresignedUrlResponse getPrsignedUrl(Media media) {
 
-  private long maxSizeFor(MediaType t) {
-    if (t.is(Objects.requireNonNull(MediaType.ANY_IMAGE_TYPE)))
-      return 10 * MB;
-    if (t.is(Objects.requireNonNull(MediaType.ANY_VIDEO_TYPE)))
-      return 100 * MB;
-    return 20 * MB;
+    if (media.getStatus() != MediaStatus.READY)
+      throw new AppException(ErrorCode.MEDIA_NOT_READY);
+
+    return s3Service.presignGet(media.getStorageKey(), GET_TTL);
   }
 
   @Override
@@ -100,7 +97,7 @@ public class MediaService implements IMediaService {
         .url()
         .toString();
 
-    return new InitUploadResponse(id, url, "PUT",
+    return new InitUploadResponse(id, url, HttpMethod.PUT,
         Map.of(HttpHeaders.CONTENT_TYPE, req.contentType()),
         Instant.now().plus(PUT_TTL));
   }
@@ -110,7 +107,7 @@ public class MediaService implements IMediaService {
   public MediaResponse completeUpload(String userId, UUID id) {
     Media m = repo.findByIdAndOwnerId(id, userId).orElseThrow(() -> new AppException(ErrorCode.MEDIA_NOT_FOUND));
     if (m.getStatus() != MediaStatus.PENDING)
-      return toResponse(m);
+      return mediaMapper.toResponse(m);
 
     HeadObjectResponse head;
     try {
@@ -127,31 +124,29 @@ public class MediaService implements IMediaService {
     m.setStatus(MediaStatus.PROCESSING);
     m.setUpdatedAt(Instant.now());
     events.publishEvent(new MediaUploadedEvent(m.getId()));
-    return toResponse(m);
+    return mediaMapper.toResponse(m);
   }
 
   public MediaResponse get(String userId, UUID id) {
     Media m = repo.findById(id).orElseThrow(() -> new AppException(ErrorCode.MEDIA_NOT_FOUND));
     if (!m.getOwnerId().equals(userId))
       throw new AppException(ErrorCode.NOT_MEDIA_OWNER);
-    return toResponse(m);
+    return mediaMapper.toResponse(m);
   }
 
-  public MediaResponse toResponse(Media m) {
-    String thumb = m.getThumbnailKey() == null ? null : presignGet(m.getThumbnailKey());
-    return new MediaResponse(m.getId(), m.getOriginalName(), m.getContentType(),
-        m.getSizeBytes(), m.getStatus(), m.getWidth(), m.getHeight(),
-        m.getDurationSec(), thumb);
-  }
+  private static final Map<MediaType, String> EXT = Map.of(
+      MediaType.create("image", "jpg"), ".jpg",
+      MediaType.JPEG, ".jpeg",
+      MediaType.PNG, ".png",
+      MediaType.WEBP, ".webp",
+      MediaType.MP4_VIDEO, ".mp4",
+      MediaType.PDF, ".pdf");
 
-  public String presignGet(String key) {
-    return presigner.presignGetObject(r -> r
-        .signatureDuration(GET_TTL)
-        .getObjectRequest(g -> g
-            .bucket(bucket)
-            .key(key)
-            .build()))
-        .url()
-        .toString();
+  private long maxSizeFor(MediaType t) {
+    if (t.is(Objects.requireNonNull(MediaType.ANY_IMAGE_TYPE)))
+      return 10 * MB;
+    if (t.is(Objects.requireNonNull(MediaType.ANY_VIDEO_TYPE)))
+      return 100 * MB;
+    return 20 * MB;
   }
 }

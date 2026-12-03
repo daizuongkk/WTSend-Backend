@@ -4,6 +4,7 @@ import java.util.UUID;
 
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -34,6 +35,12 @@ public class MediaController {
   public MediaResponse complete(@PathVariable UUID id,
       @AuthenticationPrincipal Jwt jwt) {
     return mediaService.completeUpload(jwt.getSubject(), id);
+  }
+
+  @GetMapping("/{id}")
+  public String view(@PathVariable String id) {
+
+    return new String();
   }
 
 }

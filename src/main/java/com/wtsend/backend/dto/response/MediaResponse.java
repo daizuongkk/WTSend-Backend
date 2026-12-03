@@ -4,6 +4,9 @@ import java.util.UUID;
 
 import com.wtsend.backend.model.enums.MediaStatus;
 
+import lombok.Builder;
+
+@Builder
 public record MediaResponse(
     UUID id,
     String fileName,
