@@ -47,7 +47,7 @@ public class AuthService implements IAuthService {
   private final AuthenticationManager authenticationManager;
   private final JwtService jwtService;
   private final RefreshTokenService refreshTokenService;
-  private final UserUtils userMapper;
+  private final UserUtils userUtils;
   private final PasswordEncoder passwordEncoder;
   private final GoogleAuthService googleAuthService;
   private final ApplicationEventPublisher eventPublisher;
@@ -97,7 +97,7 @@ public class AuthService implements IAuthService {
 
     User user = resolveProviderAccount(AuthProvider.GOOGLE, payload.getSubject(), payload.getEmail(),
         Boolean.TRUE.equals(payload.getEmailVerified()),
-        () -> userMapper.googleOAuth2PayloadToEntity(payload));
+        () -> userUtils.googleOAuth2PayloadToEntity(payload));
 
     return session(user);
   }
@@ -119,7 +119,7 @@ public class AuthService implements IAuthService {
     FacebookUser facebookUser = facebookAuthService.verify(request.accessToken());
 
     User user = resolveProviderAccount(AuthProvider.FACEBOOK, facebookUser.id(), facebookUser.email(),
-        false, () -> userMapper.facebookUserToEntity(facebookUser));
+        false, () -> userUtils.facebookUserToEntity(facebookUser));
 
     return session(user);
   }
@@ -244,7 +244,7 @@ public class AuthService implements IAuthService {
       // local part, which is not unique: john@gmail.com and john@company.com
       // both produce "john". Nothing asks the user for one, so nothing else
       // would have settled that.
-      savedUser = userRepository.saveAndFlush(withFreeUsername(userMapper.toUser(request)));
+      savedUser = userRepository.saveAndFlush(withFreeUsername(userUtils.toUser(request)));
     } catch (DataIntegrityViolationException e) {
       // The existsByEmail above is a check-then-insert, so two registrations
       // for the same address landing together both passed it and the loser
@@ -260,7 +260,7 @@ public class AuthService implements IAuthService {
     // deleted after 24 hours instead.
     eventPublisher.publishEvent(new VerificationEmailRequestedEvent(savedUser.getId()));
 
-    return userMapper.toUserResponse(savedUser);
+    return userUtils.toUserResponse(savedUser);
 
   }
 

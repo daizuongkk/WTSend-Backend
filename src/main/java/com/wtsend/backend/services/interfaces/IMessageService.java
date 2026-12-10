@@ -2,9 +2,9 @@ package com.wtsend.backend.services.interfaces;
 
 import com.wtsend.backend.dto.request.SendDirectMessageRequest;
 import com.wtsend.backend.dto.request.SendGroupMessageRequest;
+import com.wtsend.backend.dto.response.AttachmentResponse;
 import com.wtsend.backend.dto.response.MessageResponse;
 import com.wtsend.backend.dto.response.MessagesResponse;
-import com.wtsend.backend.dto.response.PresignedUrlResponse;
 
 public interface IMessageService {
   /**
@@ -16,5 +16,5 @@ public interface IMessageService {
 
   MessagesResponse getMessages(Long conversationId, String userId, int limit, String cursor);
 
-  PresignedUrlResponse getAttachmentUrl(Long messsageId, String string);
+  AttachmentResponse getAttachmentUrl(Long messsageId, String string);
 }

@@ -1,4 +1,4 @@
-package com.wtsend.backend.libs;
+package com.wtsend.backend.libs.mapper;
 
 import java.time.Duration;
 
@@ -15,9 +15,13 @@ import lombok.RequiredArgsConstructor;
 public class MediaMapper {
 
   private final IStorageService storageService;
-  private static final Duration GET_TTL = Duration.ofMinutes(10);
+  private static final Duration GET_TTL = Duration.ofMinutes(60);
 
   public MediaResponse toResponse(Media m) {
+
+    if (m == null)
+      return null;
+
     String thumb = m.getThumbnailKey() == null ? null : storageService.presignGet(m.getThumbnailKey(), GET_TTL).key();
     return new MediaResponse(m.getId(), m.getOriginalName(), m.getContentType(),
         m.getSizeBytes(), m.getStatus(), m.getWidth(), m.getHeight(),

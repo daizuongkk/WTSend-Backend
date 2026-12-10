@@ -21,15 +21,16 @@ import com.wtsend.backend.common.exception.AppException;
 import com.wtsend.backend.common.exception.ErrorCode;
 import com.wtsend.backend.dto.request.SendDirectMessageRequest;
 import com.wtsend.backend.dto.request.SendGroupMessageRequest;
+import com.wtsend.backend.dto.response.AttachmentResponse;
 import com.wtsend.backend.dto.response.ConversationResponse;
 import com.wtsend.backend.dto.response.LastMessage;
 import com.wtsend.backend.dto.response.MessageResponse;
 import com.wtsend.backend.dto.response.MessagesResponse;
 import com.wtsend.backend.dto.response.PresignedUrlResponse;
 import com.wtsend.backend.event.NewMessageEvent;
-import com.wtsend.backend.libs.ConversationMapper;
 import com.wtsend.backend.libs.MessageCursor;
-import com.wtsend.backend.libs.MessageMapper;
+import com.wtsend.backend.libs.mapper.ConversationMapper;
+import com.wtsend.backend.libs.mapper.MessageMapper;
 import com.wtsend.backend.model.Conversation;
 import com.wtsend.backend.model.Media;
 import com.wtsend.backend.model.Message;
@@ -64,11 +65,15 @@ public class MessageService implements IMessageService {
   MediaService mediaService;
 
   @Override
-  public PresignedUrlResponse getAttachmentUrl(Long messageId, String userId) {
+  public AttachmentResponse getAttachmentUrl(Long messageId, String userId) {
     Message m = messageRepo.findViewableWithMedia(messageId, userId)
         .orElseThrow(() -> new AppException(ErrorCode.MESSAGE_NOT_FOUND));
 
-    return mediaService.getPrsignedUrl(m.getMedia());
+    return AttachmentResponse.builder()
+        .presignedUrlResponse(mediaService.getPresignedUrl(m
+            .getMedia()))
+        .messageId(messageId)
+        .build();
   }
 
   @Override

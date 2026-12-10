@@ -1,4 +1,4 @@
-package com.wtsend.backend.libs;
+package com.wtsend.backend.libs.mapper;
 
 import org.springframework.stereotype.Component;
 
@@ -28,6 +28,8 @@ public class MessageMapper {
   }
 
   public MessageResponse toResponse(Message message) {
+    if (message == null)
+      return null;
 
     return MessageResponse.builder()
         .id(message.getId())

@@ -1,6 +1,5 @@
 package com.wtsend.backend.libs.utils;
 
-import org.modelmapper.ModelMapper;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
@@ -10,6 +9,7 @@ import com.wtsend.backend.dto.request.SignUpRequest;
 import com.wtsend.backend.dto.response.FriendResponse;
 import com.wtsend.backend.dto.response.Sender;
 import com.wtsend.backend.dto.response.UserResponse;
+import com.wtsend.backend.libs.mapper.UserMapper;
 import com.wtsend.backend.model.User;
 
 import lombok.RequiredArgsConstructor;
@@ -18,7 +18,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class UserUtils {
   private final PasswordEncoder passwordEncoder;
-  private final ModelMapper modelMapper;
+  private final UserMapper userMapper;
 
   /**
    * Usernames for accounts created through an identity provider.
@@ -102,7 +102,7 @@ public class UserUtils {
   }
 
   public UserResponse toUserResponse(User user) {
-    UserResponse userResponse = modelMapper.map(user, UserResponse.class);
+    UserResponse userResponse = userMapper.toResponse(user);
     // if (user.getBirthday() != null) {
     // userResponse.setBirthday(user.getBirthday().toString());
 
@@ -111,7 +111,7 @@ public class UserUtils {
   }
 
   public FriendResponse toFriendResponse(User user) {
-    return modelMapper.map(user, FriendResponse.class);
+    return userMapper.toFriendResponse(user);
   }
 
   public Sender toSender(User user) {

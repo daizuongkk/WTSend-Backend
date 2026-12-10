@@ -14,9 +14,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.wtsend.backend.dto.request.SendDirectMessageRequest;
 import com.wtsend.backend.dto.request.SendGroupMessageRequest;
+import com.wtsend.backend.dto.response.AttachmentResponse;
 import com.wtsend.backend.dto.response.MessageResponse;
 import com.wtsend.backend.dto.response.MessagesResponse;
-import com.wtsend.backend.dto.response.PresignedUrlResponse;
 import com.wtsend.backend.services.interfaces.IMessageService;
 
 import jakarta.validation.Valid;
@@ -32,8 +32,8 @@ public class MessageController {
 
   private final IMessageService messageService;
 
-  @GetMapping("/{messsageId}/media")
-  public ResponseEntity<PresignedUrlResponse> viewAttachment(@PathVariable Long messsageId,
+  @GetMapping("/{messsageId}/attachment")
+  public ResponseEntity<AttachmentResponse> viewAttachment(@PathVariable Long messsageId,
       @AuthenticationPrincipal Jwt jwt) {
 
     return ResponseEntity.ok(messageService.getAttachmentUrl(messsageId, jwt.getSubject()));

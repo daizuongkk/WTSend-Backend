@@ -1,4 +1,4 @@
-package com.wtsend.backend.libs;
+package com.wtsend.backend.libs.mapper;
 
 import org.modelmapper.ModelMapper;
 import org.springframework.stereotype.Component;

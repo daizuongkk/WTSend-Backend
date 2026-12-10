@@ -22,7 +22,7 @@ import com.wtsend.backend.dto.response.InitUploadResponse;
 import com.wtsend.backend.dto.response.MediaResponse;
 import com.wtsend.backend.dto.response.PresignedUrlResponse;
 import com.wtsend.backend.event.MediaUploadedEvent;
-import com.wtsend.backend.libs.MediaMapper;
+import com.wtsend.backend.libs.mapper.MediaMapper;
 import com.wtsend.backend.model.Media;
 import com.wtsend.backend.model.enums.MediaStatus;
 import com.wtsend.backend.repository.MediaRepository;
@@ -54,7 +54,7 @@ public class MediaService implements IMediaService {
 
   private static final long MB = 1024L * 1024;
 
-  public PresignedUrlResponse getPrsignedUrl(Media media) {
+  public PresignedUrlResponse getPresignedUrl(Media media) {
 
     if (media.getStatus() != MediaStatus.READY)
       throw new AppException(ErrorCode.MEDIA_NOT_READY);
