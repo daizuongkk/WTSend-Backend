@@ -22,7 +22,7 @@ public class MediaMapper {
     if (m == null)
       return null;
 
-    String thumb = m.getThumbnailKey() == null ? null : storageService.presignGet(m.getThumbnailKey(), GET_TTL).key();
+    String thumb = m.getThumbnailKey() == null ? null : storageService.presignGet(m.getThumbnailKey(), GET_TTL).url();
     return new MediaResponse(m.getId(), m.getOriginalName(), m.getContentType(),
         m.getSizeBytes(), m.getStatus(), m.getWidth(), m.getHeight(),
         m.getDurationSec(), thumb);

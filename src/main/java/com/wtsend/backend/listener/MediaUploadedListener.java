@@ -29,6 +29,9 @@ import software.amazon.awssdk.services.s3.S3Client;
 @RequiredArgsConstructor
 @Slf4j
 public class MediaUploadedListener {
+  private static final int THUMB_MAX_SIZE = 720; // Tăng từ 320 lên 720px cạnh dài nhất
+  private static final float THUMB_QUALITY = 0.82f;
+
   private final MediaRepository repo;
   private final S3Client s3;
   private final Tika tika;
@@ -39,9 +42,10 @@ public class MediaUploadedListener {
   @Async
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
   public void onUploaded(MediaUploadedEvent e) {
-    Media m = repo.findById(e.mediaId()).orElse(null); // chỉnh tên accessor theo record của bạn
-    if (m == null || m.getStatus() != MediaStatus.PROCESSING)
+    Media m = repo.findById(e.mediaId()).orElse(null);
+    if (m == null || m.getStatus() != MediaStatus.PROCESSING) {
       return;
+    }
 
     try {
       byte[] head = s3.getObjectAsBytes(b -> b.bucket(bucket)
@@ -64,7 +68,11 @@ public class MediaUploadedListener {
         m.setHeight(img.getHeight());
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        Thumbnails.of(img).size(320, 320).outputFormat("jpg").toOutputStream(out);
+        Thumbnails.of(img)
+            .size(THUMB_MAX_SIZE, THUMB_MAX_SIZE) // Fit theo tỷ lệ gốc, không bóp méo
+            .outputQuality(THUMB_QUALITY)
+            .outputFormat("jpg")
+            .toOutputStream(out);
 
         String thumbKey = m.getStorageKey().replaceFirst("^media/", "thumb/") + ".jpg";
         s3.putObject(b -> b.bucket(bucket).key(thumbKey).contentType("image/jpeg"),
