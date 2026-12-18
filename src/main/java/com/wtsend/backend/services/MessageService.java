@@ -79,9 +79,7 @@ public class MessageService implements IMessageService {
   @Override
   @Retryable(retryFor = { CannotAcquireLockException.class,
       PessimisticLockingFailureException.class,
-      // Losing the direct_key race: a retry re-reads and finds the winner.
-      // Retry advice sits outside the transaction advice, so each attempt
-      // gets a fresh transaction rather than reusing a rollback-only one.
+
       DataIntegrityViolationException.class }, maxAttempts = 3, backoff = @Backoff(delay = 100, multiplier = 2))
   public MessageResponse sendDirectMessage(SendDirectMessageRequest request, String senderId) {
 
@@ -121,15 +119,19 @@ public class MessageService implements IMessageService {
   public MessageResponse sendGroupMessage(SendGroupMessageRequest request, String senderId) {
     Long conversationId = request.conversationId();
 
-    // WithGraph because checkMembership walks the participants and their users,
-    // and a group is where that N+1 actually hurt.
-    Conversation conversation = conversationRepo.findById(conversationId)
+    Conversation conversation = conversationRepo.findByIdWithGraph(conversationId)
         .orElseThrow(() -> new AppException(ErrorCode.CONVERSATION_NOT_FOUND).withDetail("id=" + conversationId));
 
     if (conversation.getType() != ConversationType.GROUP)
       throw new AppException(ErrorCode.CONVERSATION_INVALID_TYPE);
 
     participantRepo.existsByConversationIdAndUserId(conversationId, senderId);
+
+    Optional<Message> dup = messageRepo.findByConversationIdAndSender_IdAndClientMessageId(
+        conversation.getId(), senderId, request.clientMessageId());
+
+    if (dup.isPresent())
+      return messageMapper.toResponse(dup.get());
 
     Message message = messageRepo.save(Message.builder()
         .sender(userRepository.getReferenceById(senderId))
@@ -138,7 +140,6 @@ public class MessageService implements IMessageService {
         .content(request.content())
         .media(resolveMedia(request.mediaId(), senderId))
         .build());
-    messageRepo.save(message);
 
     return publishNewMessage(conversation, message, senderId);
   }
@@ -173,25 +174,8 @@ public class MessageService implements IMessageService {
     return c;
   }
 
-  /**
-   * Applies the counter updates as atomic SQL, then maps the conversation from
-   * a fresh read and hands the DTOs to the AFTER_COMMIT listener.
-   *
-   * <p>
-   * The order matters and used to be the other way round. Mapping first meant
-   * {@code ParticipantResponse.unreadCounts} was always one increment behind --
-   * permanently, for every message: the recipient's {@code new-message} payload
-   * said 0 when the row said 1, and said 9 on the tenth message. A client that
-   * trusted the payload showed no badge until the next full reload.
-   *
-   * <p>
-   * The message DTOs are still mapped first, because the bulk updates below
-   * clear the persistence context and {@code message} would be detached with
-   * lazy associations after them.
-   */
   private MessageResponse publishNewMessage(Conversation conversation, Message message, String senderId) {
     MessageResponse messageDto = messageMapper.toResponse(message);
-    LastMessage lastMessageDto = messageMapper.toLastMessage(message);
     Instant sentAt = message.getCreatedAt();
 
     Long conversationId = conversation.getId();
@@ -199,18 +183,13 @@ public class MessageService implements IMessageService {
     participantRepo.incrementUnreadCountsForOthers(conversationId, senderId);
     participantRepo.resetUnreadCountForSender(conversationId, senderId);
 
-    // Re-read after the counters, with the graph the mapper walks.
     ConversationResponse conversationDto = conversationMapper.toResponse(
         conversationRepo.findByIdWithGraph(conversationId)
             .orElseThrow(() -> new AppException(ErrorCode.CONVERSATION_NOT_FOUND)
                 .withDetail("id=" + conversationId)));
-    // conversationDto.setLastMessage(lastMessageDto);
-    // conversationDto.setLastMessageAt(sentAt);
 
     applicationEventPublisher.publishEvent(new NewMessageEvent(conversationDto, messageDto));
 
-    // Returned to the sender so the client can swap its optimistic bubble for the
-    // real row. Without an id it had to guess which echo belonged to which send.
     return messageDto;
   }
 
@@ -231,9 +210,7 @@ public class MessageService implements IMessageService {
     String nextCursor = null;
 
     if (messages.size() > limit) {
-      // Drop the probe row, then take the cursor from the last row we KEPT --
-      // the next page queries strictly before the cursor, so using the probe
-      // row would skip it permanently.
+
       messages = new ArrayList<>(messages.subList(0, limit));
       Message oldestKept = messages.get(limit - 1);
       nextCursor = new MessageCursor(oldestKept.getCreatedAt(), oldestKept.getId()).encode();

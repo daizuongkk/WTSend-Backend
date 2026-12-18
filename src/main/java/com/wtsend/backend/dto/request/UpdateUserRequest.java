@@ -36,7 +36,7 @@ public record UpdateUserRequest(
     /**
      * Empty clears the stored date, matching how {@code phone} behaves.
      */
-    @Pattern(regexp = "^$|^(0[1-9]|[12]\\d|3[01])/(0[1-9]|1[012])/(19|20)\\d{2}$", message = "Invalid date format, expected dd/MM/yyyy") String birthday,
+    @Pattern(regexp = "^$|^(19|20)\\d{2}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$", message = "Invalid date format, expected yyyy-MM-dd") String birthday,
 
     @Pattern(regexp = "^$|^\\d{10,15}$", message = "Số điện thoại không hợp lệ") String phone,
 

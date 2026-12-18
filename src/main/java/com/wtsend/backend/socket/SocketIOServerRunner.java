@@ -14,25 +14,20 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 @Slf4j
 public class SocketIOServerRunner implements CommandLineRunner, DisposableBean {
-	private final SocketIOServer server;
+  private final SocketIOServer server;
 
-	@Override
-	public void run(String... args) throws Exception {
-		log.info("Starting socket.io server...");
-		server.start();
-	}
+  @Override
+  public void run(String... args) throws Exception {
+    log.info("Starting socket.io server...");
+    server.start();
+  }
 
-	@Override
-	public void destroy() throws Exception {
-		// Drain before stopping. server.stop() closes the channels without running
-		// the disconnect handlers, so this instance's users would stay in Redis
-		// presence -- shown online to everyone else -- until their heartbeat aged
-		// out 90 seconds later. Disconnecting runs the normal path: presence
-		// removed, presence-changed broadcast, client reconnects to another
-		// instance.
-		server.getAllClients().forEach(SocketIOClient::disconnect);
-		server.stop();
-		log.info("Socket.IO server stopped.");
-	}
+  @Override
+  public void destroy() throws Exception {
+
+    server.getAllClients().forEach(SocketIOClient::disconnect);
+    server.stop();
+    log.info("Socket.IO server stopped.");
+  }
 
 }

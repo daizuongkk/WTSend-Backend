@@ -21,6 +21,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -34,7 +35,10 @@ import lombok.Setter;
 @AllArgsConstructor
 @Entity
 @EntityListeners(AuditingEntityListener.class)
-@Table(name = "messages")
+@Table(name = "messages", uniqueConstraints = {
+    @UniqueConstraint(name = "uk_messages_conv_sender_client_msg", columnNames = { "conversation_id", "sender_id",
+        "client_message_id" })
+})
 public class Message implements Serializable {
   @Id
   @GeneratedValue(strategy = GenerationType.IDENTITY)

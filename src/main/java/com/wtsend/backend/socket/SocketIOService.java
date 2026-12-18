@@ -22,9 +22,7 @@ public class SocketIOService {
 
   @OnConnect
   public void onConnect(SocketIOClient client) {
-    // The handshake already passed SocketIOConfig's AuthorizationListener, which
-    // decoded and verified the token -- re-decoding here just cost a second JWT
-    // verify and DB round trip per connection.
+
     Object authToken = client.getHandshakeData().getAuthToken();
 
     userSession.onClientConnected(authToken, client);
@@ -54,8 +52,6 @@ public class SocketIOService {
       return;
     }
 
-    // Without this the room id is simply trusted, so any socket could subscribe
-    // to any conversation's traffic.
     if (participantRepo.findByConversationIdAndUserId(conversationId, user.id()).isEmpty()) {
       log.warn("{} tried to join conversation {} without membership", user.id(), conversationId);
       return;
