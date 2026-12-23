@@ -4,10 +4,23 @@ import java.time.Duration;
 
 import org.springframework.stereotype.Service;
 
-import com.wtsend.backend.dto.response.PresignedUrlResponse;
+import com.wtsend.backend.dto.ObjectMetadata;
+import com.wtsend.backend.dto.PresignedUrl;
 
 @Service
 public interface IStorageService {
-  PresignedUrlResponse presignGet(String key, Duration ttl);
 
+  PresignedUrl presignGet(
+      String key,
+      Duration ttl);
+
+  PresignedUrl presignPut(
+      String key,
+      String contentType,
+      long contentLength,
+      Duration ttl);
+
+  ObjectMetadata headObject(String key);
+
+  void deleteObject(String key);
 }

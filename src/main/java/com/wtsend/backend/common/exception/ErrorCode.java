@@ -10,14 +10,15 @@ import lombok.RequiredArgsConstructor;
  *
  * <p>
  * {@code code} is a stable contract with the frontend and must never be reused
- * or renumbered. {@code message} is what the client sees, so it stays static --
- * runtime context (ids, counters) belongs in
- * {@link AppException#withDetail(String)}, which is log-only.
+ * or renumbered. {@code message} is what the client sees, so it stays static.
+ * Runtime context belongs in {@link AppException#withDetail(String)},
+ * which is log-only.
  *
  * <p>
- * Codes are banded by domain so clients can range-check:
+ * Codes are banded by domain:
  * 1xxx generic/validation, 2xxx auth, 3xxx user, 4xxx friend,
- * 5xxx conversation & message, 6xxx email & OTP, 7xxx media.
+ * 5xxx conversation & message, 6xxx email & OTP, 7xxx media,
+ * 8xxx storage.
  */
 @Getter
 @RequiredArgsConstructor
@@ -93,13 +94,18 @@ public enum ErrorCode {
   FILE_REQUIRED(7000, HttpStatus.BAD_REQUEST, "No file uploaded"),
   FILE_UPLOAD_FAILED(7001, HttpStatus.BAD_GATEWAY, "Could not upload the file"),
   FILE_TOO_LARGE(7002, HttpStatus.CONTENT_TOO_LARGE, "Uploaded file is too large"),
-  FILE_TYPE_NOT_ALLOWED(7003, HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Only JPEG, PNG and WebP images are allowed"),
-  MEDIA_NOT_FOUND(7004, HttpStatus.NOT_FOUND,
-      "Media not found"),
-  MEDIA_SIZE_MISMACTH(7005, HttpStatus.BAD_REQUEST,
-      "Media size mismacth"),
-  NOT_MEDIA_OWNER(7006, HttpStatus.FORBIDDEN, "You are not media owner"),
-  MEDIA_NOT_READY(7007, HttpStatus.CONFLICT, "Media not ready to send");
+  FILE_TYPE_NOT_ALLOWED(7003, HttpStatus.UNSUPPORTED_MEDIA_TYPE, "File type is not supported"),
+  MEDIA_NOT_FOUND(7004, HttpStatus.NOT_FOUND, "Media not found"),
+  MEDIA_SIZE_MISMATCH(7005, HttpStatus.BAD_REQUEST, "Media size mismatch"),
+  NOT_MEDIA_OWNER(7006, HttpStatus.FORBIDDEN, "You are not the media owner"),
+  MEDIA_NOT_READY(7007, HttpStatus.CONFLICT, "Media is not ready"),
+  MEDIA_NOT_UPLOADED(7008, HttpStatus.CONFLICT, "Media has not been uploaded"),
+  MEDIA_ALREADY_USED(7009, HttpStatus.CONFLICT, "Media has already been used"),
+
+  // --- 8000-8099 storage ------------------------------------------------
+  STORAGE_ERROR(8000, HttpStatus.INTERNAL_SERVER_ERROR, "Storage operation failed"),
+  STORAGE_UNAVAILABLE(8001, HttpStatus.SERVICE_UNAVAILABLE, "Storage service is temporarily unavailable"),
+  STORAGE_OBJECT_NOT_FOUND(8002, HttpStatus.NOT_FOUND, "Storage object not found");
 
   private final int code;
   private final HttpStatus status;

@@ -23,10 +23,8 @@ import com.wtsend.backend.dto.request.SendDirectMessageRequest;
 import com.wtsend.backend.dto.request.SendGroupMessageRequest;
 import com.wtsend.backend.dto.response.AttachmentResponse;
 import com.wtsend.backend.dto.response.ConversationResponse;
-import com.wtsend.backend.dto.response.LastMessage;
 import com.wtsend.backend.dto.response.MessageResponse;
 import com.wtsend.backend.dto.response.MessagesResponse;
-import com.wtsend.backend.dto.response.PresignedUrlResponse;
 import com.wtsend.backend.event.NewMessageEvent;
 import com.wtsend.backend.libs.MessageCursor;
 import com.wtsend.backend.libs.mapper.ConversationMapper;
@@ -41,6 +39,7 @@ import com.wtsend.backend.repository.MessageRepository;
 import com.wtsend.backend.repository.ParticipantRepository;
 import com.wtsend.backend.repository.UserRepository;
 import com.wtsend.backend.services.interfaces.IConversationService;
+import com.wtsend.backend.services.interfaces.IMediaService;
 import com.wtsend.backend.services.interfaces.IMessageService;
 
 import lombok.AccessLevel;
@@ -62,7 +61,7 @@ public class MessageService implements IMessageService {
   ParticipantRepository participantRepo;
   ApplicationEventPublisher applicationEventPublisher;
   IConversationService conversationService;
-  MediaService mediaService;
+  IMediaService mediaService;
 
   @Override
   public AttachmentResponse getAttachmentUrl(Long messageId, String userId) {
@@ -70,7 +69,7 @@ public class MessageService implements IMessageService {
         .orElseThrow(() -> new AppException(ErrorCode.MESSAGE_NOT_FOUND));
 
     return AttachmentResponse.builder()
-        .presignedUrlResponse(mediaService.getPresignedUrl(m
+        .presignedUrlResponse(mediaService.presignDownload(m
             .getMedia()))
         .messageId(messageId)
         .build();

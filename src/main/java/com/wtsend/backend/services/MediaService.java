@@ -3,24 +3,21 @@ package com.wtsend.backend.services;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.http.HttpMethod;
 import org.springframework.stereotype.Service;
 
-import com.google.common.net.HttpHeaders;
 import com.google.common.net.MediaType;
 import com.wtsend.backend.common.exception.AppException;
 import com.wtsend.backend.common.exception.ErrorCode;
+import com.wtsend.backend.dto.ObjectMetadata;
+import com.wtsend.backend.dto.PresignedUrl;
 import com.wtsend.backend.dto.request.InitUploadRequest;
 import com.wtsend.backend.dto.response.InitUploadResponse;
 import com.wtsend.backend.dto.response.MediaResponse;
-import com.wtsend.backend.dto.response.PresignedUrlResponse;
 import com.wtsend.backend.event.MediaUploadedEvent;
 import com.wtsend.backend.libs.mapper.MediaMapper;
 import com.wtsend.backend.model.Media;
@@ -31,108 +28,15 @@ import com.wtsend.backend.services.interfaces.IStorageService;
 
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
-import software.amazon.awssdk.services.s3.S3Client;
-import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
-import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
-import software.amazon.awssdk.services.s3.model.S3Exception;
-import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 @Service
 @RequiredArgsConstructor
 public class MediaService implements IMediaService {
-  private final IStorageService s3Service;
-  private final S3Presigner presigner;
-  private final S3Client s3;
-  private final MediaRepository repo;
-  private final ApplicationEventPublisher events;
-  private final MediaMapper mediaMapper;
-  @Value("${aws.s3.bucket-name}")
-  private String bucket;
 
   private static final Duration PUT_TTL = Duration.ofMinutes(10);
   private static final Duration GET_TTL = Duration.ofMinutes(10);
 
   private static final long MB = 1024L * 1024;
-
-  public PresignedUrlResponse getPresignedUrl(Media media) {
-
-    if (media.getStatus() != MediaStatus.READY)
-      throw new AppException(ErrorCode.MEDIA_NOT_READY);
-
-    return s3Service.presignGet(media.getStorageKey(), GET_TTL);
-  }
-
-  @Override
-  public Media getSendable(String userId, UUID mediaId) {
-    Media m = repo.findById(mediaId)
-        .orElseThrow(() -> new AppException(ErrorCode.MEDIA_NOT_FOUND).withDetail("id=" + mediaId));
-
-    if (!m.getOwnerId().equals(userId))
-      throw new AppException(ErrorCode.NOT_MEDIA_OWNER);
-
-    if (m.getStatus() != MediaStatus.READY)
-      throw new AppException(ErrorCode.MEDIA_NOT_READY);
-
-    return m;
-  }
-
-  @SuppressWarnings("null")
-  public InitUploadResponse initUpload(String userId, InitUploadRequest req) {
-    MediaType contentType = MediaType.parse(req.contentType());
-    if (!EXT.containsKey(contentType)
-        || req.size() > maxSizeFor(contentType))
-      throw new AppException(ErrorCode.INVALID_REQUEST);
-
-    UUID id = UUID.randomUUID();
-    String key = "media/%s/%s%s".formatted(LocalDate.now(ZoneId.systemDefault()), id, EXT.get(contentType));
-    repo.save(Media.pending(id, userId, req, key));
-
-    String url = presigner.presignPutObject(r -> r
-        .signatureDuration(PUT_TTL)
-        .putObjectRequest(p -> p
-            .bucket(bucket)
-            .key(key)
-            .contentType(req.contentType())
-            .contentLength(req.size())))
-        .url()
-        .toString();
-
-    return new InitUploadResponse(id, url, HttpMethod.PUT,
-        Map.of(HttpHeaders.CONTENT_TYPE, req.contentType()),
-        Instant.now().plus(PUT_TTL));
-  }
-
-  @Override
-  @Transactional
-  public MediaResponse completeUpload(String userId, UUID id) {
-    Media m = repo.findByIdAndOwnerId(id, userId).orElseThrow(() -> new AppException(ErrorCode.MEDIA_NOT_FOUND));
-    if (m.getStatus() != MediaStatus.PENDING)
-      return mediaMapper.toResponse(m);
-
-    HeadObjectResponse head;
-    try {
-      head = s3.headObject(b -> b.bucket(bucket).key(m.getStorageKey()));
-    } catch (NoSuchKeyException e) {
-      throw new AppException(ErrorCode.MEDIA_NOT_FOUND);
-    } catch (S3Exception e) {
-      throw new AppException(ErrorCode.FILE_UPLOAD_FAILED);
-    }
-
-    if (head.contentLength() != m.getSizeBytes().longValue())
-      throw new AppException(ErrorCode.MEDIA_SIZE_MISMACTH);
-
-    m.setStatus(MediaStatus.PROCESSING);
-    m.setUpdatedAt(Instant.now());
-    events.publishEvent(new MediaUploadedEvent(m.getId()));
-    return mediaMapper.toResponse(m);
-  }
-
-  public MediaResponse get(String userId, UUID id) {
-    Media m = repo.findById(id).orElseThrow(() -> new AppException(ErrorCode.MEDIA_NOT_FOUND));
-    if (!m.getOwnerId().equals(userId))
-      throw new AppException(ErrorCode.NOT_MEDIA_OWNER);
-    return mediaMapper.toResponse(m);
-  }
 
   private static final Map<MediaType, String> EXT = Map.of(
       MediaType.create("image", "jpg"), ".jpg",
@@ -142,11 +46,157 @@ public class MediaService implements IMediaService {
       MediaType.MP4_VIDEO, ".mp4",
       MediaType.PDF, ".pdf");
 
-  private long maxSizeFor(MediaType t) {
-    if (t.is(Objects.requireNonNull(MediaType.ANY_IMAGE_TYPE)))
+  private final IStorageService storageService;
+  private final MediaRepository repo;
+  private final ApplicationEventPublisher events;
+  private final MediaMapper mediaMapper;
+
+  @Override
+  @Transactional
+  public InitUploadResponse initUpload(
+      String userId,
+      InitUploadRequest req) {
+    MediaType contentType = validateUploadRequest(req);
+
+    Media media = createPendingMedia(
+        userId,
+        req,
+        contentType);
+
+    PresignedUrl presigned = storageService.presignPut(
+        media.getStorageKey(),
+        req.contentType(),
+        req.size(),
+        PUT_TTL);
+
+    return new InitUploadResponse(
+        media.getId(),
+        presigned.url(),
+        presigned.method(),
+        presigned.headers(),
+        presigned.expiresAt());
+  }
+
+  @Override
+  @Transactional
+  public MediaResponse completeUpload(String userId, UUID id) {
+
+    Media media = findOwnedMedia(userId, id);
+
+    if (media.getStatus() != MediaStatus.PENDING) {
+      return mediaMapper.toResponse(media);
+    }
+
+    // try {
+    ObjectMetadata metadata = storageService.headObject(media.getStorageKey());
+    // } catch (StorageObjectNotFoundException e) {
+    // throw new AppException(ErrorCode.MEDIA_NOT_FOUND);
+    // } catch (StorageException e) {
+    // throw new AppException(ErrorCode.FILE_UPLOAD_FAILED);
+    // }
+
+    if (metadata.contentLength() != media.getSizeBytes()) {
+      throw new AppException(
+          ErrorCode.MEDIA_SIZE_MISMATCH);
+    }
+
+    int updated = repo.transitionStatus(
+        media.getId(),
+        MediaStatus.PENDING,
+        MediaStatus.PROCESSING,
+        Instant.now());
+
+    if (updated == 1) {
+      events.publishEvent(
+          new MediaUploadedEvent(media.getId()));
+    }
+    return mediaMapper.toResponse(media);
+  }
+
+  @Override
+  public PresignedUrl presignDownload(Media media) {
+    ensureReady(media);
+
+    return storageService.presignGet(
+        media.getStorageKey(),
+        GET_TTL);
+  }
+
+  @Override
+  public Media getSendable(
+      String userId,
+      UUID mediaId) {
+    Media media = findOwnedMedia(userId, mediaId);
+
+    ensureReady(media);
+
+    return media;
+  }
+
+  @Override
+  public MediaResponse get(
+      String userId,
+      UUID id) {
+    return mediaMapper.toResponse(
+        findOwnedMedia(userId, id));
+  }
+
+  private Media findOwnedMedia(
+      String userId,
+      UUID mediaId) {
+    return repo.findByIdAndOwnerId(mediaId, userId)
+        .orElseThrow(() -> new AppException(ErrorCode.MEDIA_NOT_FOUND));
+  }
+
+  private void ensureReady(Media media) {
+    if (media.getStatus() != MediaStatus.READY) {
+      throw new AppException(ErrorCode.MEDIA_NOT_READY);
+    }
+  }
+
+  private Media createPendingMedia(
+      String userId,
+      InitUploadRequest req,
+      MediaType contentType) {
+    UUID id = UUID.randomUUID();
+
+    String key = "media/%s/%s%s".formatted(
+        LocalDate.now(ZoneOffset.UTC),
+        id,
+        EXT.get(contentType));
+
+    return repo.save(
+        Media.pending(id, userId, req, key));
+  }
+
+  private MediaType validateUploadRequest(
+      InitUploadRequest req) {
+    MediaType contentType;
+
+    try {
+      contentType = MediaType.parse(req.contentType());
+    } catch (IllegalArgumentException e) {
+      throw new AppException(ErrorCode.INVALID_REQUEST);
+    }
+
+    if (!EXT.containsKey(contentType)
+        || req.size() <= 0
+        || req.size() > maxSizeFor(contentType)) {
+      throw new AppException(ErrorCode.INVALID_REQUEST);
+    }
+
+    return contentType;
+  }
+
+  private long maxSizeFor(MediaType type) {
+    if (type.is(MediaType.ANY_IMAGE_TYPE)) {
       return 10 * MB;
-    if (t.is(Objects.requireNonNull(MediaType.ANY_VIDEO_TYPE)))
+    }
+
+    if (type.is(MediaType.ANY_VIDEO_TYPE)) {
       return 100 * MB;
+    }
+
     return 20 * MB;
   }
 }

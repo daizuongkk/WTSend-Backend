@@ -31,6 +31,12 @@ public class MediaController {
     return mediaService.initUpload(jwt.getSubject(), req);
   }
 
+  // @PostMapping("/{id}/renew-upload-url")
+  // public InitUploadResponse init(@RequestBody @Valid InitUploadRequest req,
+  // @AuthenticationPrincipal Jwt jwt) {
+  // return mediaService.initUpload(jwt.getSubject(), req);
+  // }
+
   @PostMapping("/{id}/complete")
   public MediaResponse complete(@PathVariable UUID id,
       @AuthenticationPrincipal Jwt jwt) {
