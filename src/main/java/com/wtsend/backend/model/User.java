@@ -65,6 +65,7 @@ public class User implements UserDetails {
   List<FriendRequest> recive = new ArrayList<>();
 
   @Id
+  @Column(nullable = false)
   @GeneratedValue(strategy = GenerationType.UUID)
   String id;
 
