@@ -30,6 +30,13 @@ public class GlobalExceptionHandler {
     return respond(ex.getErrorCode(), request, ex, ex.getDetail());
   }
 
+  @ExceptionHandler(IllegalArgumentException.class)
+  public ResponseEntity<ErrorResponse> handleIllegalArgument(
+      IllegalArgumentException ex,
+      HttpServletRequest request) {
+    return respond(ErrorCode.MALFORMED_REQUEST, request, ex, ex.getMessage());
+  }
+
   @ExceptionHandler(HandlerMethodValidationException.class)
   public ResponseEntity<ErrorResponse> handleMethodValidation(
       HandlerMethodValidationException ex,
@@ -86,10 +93,6 @@ public class GlobalExceptionHandler {
         .body(ErrorResponse.of(ErrorCode.VALIDATION_FAILED, request.getRequestURI(), errors));
   }
 
-  /**
-   * Violations on {@code @RequestParam} / {@code @PathVariable} (needs
-   * {@code @Validated}).
-   */
   @ExceptionHandler(ConstraintViolationException.class)
   public ResponseEntity<ErrorResponse> handleConstraintViolation(ConstraintViolationException ex,
       HttpServletRequest request) {
@@ -131,12 +134,6 @@ public class GlobalExceptionHandler {
     return respond(ErrorCode.UNCATEGORIZED, request, ex, null);
   }
 
-  /**
-   * Single exit point: the client only ever sees the ErrorCode's static
-   * message, while the stack trace and any diagnostic detail stay server-side.
-   * 5xx logs the cause, 4xx logs one line -- expected client errors should not
-   * fill the log with stack traces.
-   */
   private static ResponseEntity<ErrorResponse> respond(ErrorCode errorCode, HttpServletRequest request,
       Exception ex, String detail) {
     String path = request.getRequestURI();

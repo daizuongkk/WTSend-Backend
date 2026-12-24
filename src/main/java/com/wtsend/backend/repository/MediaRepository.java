@@ -29,4 +29,6 @@ public interface MediaRepository extends JpaRepository<Media, UUID> {
       @Param("expectedStatus") MediaStatus expectedStatus,
       @Param("nextStatus") MediaStatus nextStatus,
       @Param("updatedAt") Instant updatedAt);
+
+  Optional<Media> findByOwnerIdAndClientId(String userId, UUID clientMediaId);
 }

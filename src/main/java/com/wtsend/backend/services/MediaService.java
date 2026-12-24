@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 import org.springframework.context.ApplicationEventPublisher;
@@ -58,10 +59,22 @@ public class MediaService implements IMediaService {
       InitUploadRequest req) {
     MediaType contentType = validateUploadRequest(req);
 
-    Media media = createPendingMedia(
-        userId,
-        req,
-        contentType);
+    Media media = repo
+        .findByOwnerIdAndClientId(
+            userId,
+            req.clientMediaId())
+        .orElseGet(() -> createPendingMedia(userId, req, contentType));
+
+    if (!Objects.equals(
+        media.getContentType(), req.contentType())
+        || media.getSizeBytes() != req.size()) {
+      throw new AppException(ErrorCode.INVALID_REQUEST);
+    }
+
+    if (media.getStatus() != MediaStatus.PENDING) {
+      throw new AppException(
+          ErrorCode.INVALID_REQUEST);
+    }
 
     PresignedUrl presigned = storageService.presignPut(
         media.getStorageKey(),
@@ -87,13 +100,7 @@ public class MediaService implements IMediaService {
       return mediaMapper.toResponse(media);
     }
 
-    // try {
     ObjectMetadata metadata = storageService.headObject(media.getStorageKey());
-    // } catch (StorageObjectNotFoundException e) {
-    // throw new AppException(ErrorCode.MEDIA_NOT_FOUND);
-    // } catch (StorageException e) {
-    // throw new AppException(ErrorCode.FILE_UPLOAD_FAILED);
-    // }
 
     if (metadata.contentLength() != media.getSizeBytes()) {
       throw new AppException(
@@ -169,15 +176,12 @@ public class MediaService implements IMediaService {
         Media.pending(id, userId, req, key));
   }
 
+  @SuppressWarnings("null")
   private MediaType validateUploadRequest(
       InitUploadRequest req) {
     MediaType contentType;
 
-    try {
-      contentType = MediaType.parse(req.contentType());
-    } catch (IllegalArgumentException e) {
-      throw new AppException(ErrorCode.INVALID_REQUEST);
-    }
+    contentType = MediaType.parse(req.contentType());
 
     if (!EXT.containsKey(contentType)
         || req.size() <= 0
@@ -188,6 +192,7 @@ public class MediaService implements IMediaService {
     return contentType;
   }
 
+  @SuppressWarnings("null")
   private long maxSizeFor(MediaType type) {
     if (type.is(MediaType.ANY_IMAGE_TYPE)) {
       return 10 * MB;

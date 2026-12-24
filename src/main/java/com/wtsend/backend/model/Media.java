@@ -32,6 +32,7 @@ import lombok.Setter;
 public class Media {
   @Id
   private UUID id;
+  private UUID clientId;
   private String ownerId;
   private String originalName;
   private String mediaType;

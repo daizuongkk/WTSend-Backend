@@ -29,109 +29,79 @@ import lombok.RequiredArgsConstructor;
 @EnableWebSecurity
 @RequiredArgsConstructor
 public class SecurityConfig {
-	private final JwtAuthenticationConverter jwtAuthenticationConverter;
+  private final JwtAuthenticationConverter jwtAuthenticationConverter;
 
-	private final CustomUserDetailsService userDetailsService;
+  private final CustomUserDetailsService userDetailsService;
 
-	private final SecurityErrorResponder securityErrorResponder;
+  private final SecurityErrorResponder securityErrorResponder;
+  private static final String[] WHITE_LIST = {
 
-	private static final String[] WHITE_LIST = {
-			// /login/** and /oauth2/** used to be here for a .oauth2Login() redirect
-			// flow that was never registered in the filter chain. Both providers go
-			// through POST endpoints instead, so those paths matched nothing.
-			"/api/auth/login", "/api/auth/register", "/api/auth/refresh", "/error",
-			"/api/auth/google", "/api/auth/facebook", "/api/verify-email",
-			// Both are for someone who cannot sign in, so neither can require auth.
-			"/api/auth/forgot-password", "/api/auth/reset-password"
+      "/api/auth/login", "/api/auth/register", "/api/auth/refresh", "/error",
+      "/api/auth/google", "/api/auth/facebook", "/api/verify-email",
+      "/api/auth/forgot-password", "/api/auth/reset-password"
 
-	};
+  };
 
-	@Bean
-	public SecurityFilterChain filterChain(HttpSecurity http) {
-		http.csrf(csrf -> csrf.disable()).cors(cors -> cors.configurationSource(
-				corsConfigurationSource()))
-				.authorizeHttpRequests(authorize -> authorize
-						.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-						.requestMatchers(WHITE_LIST).permitAll()
-						// Readable by an account that has not verified yet: the client needs
-						// to know whether it has.
-						.requestMatchers("/api/users/me").authenticated()
-						// Authenticated, not public, and NOT EMAIL_VERIFIED. Public let any
-						// site force a logout: the cookie is SameSite=None and CSRF is off,
-						// so a page on another origin could POST here with credentials and
-						// delete the server-side refresh record -- it cannot read the
-						// response, but the victim is signed out of every tab regardless.
-						// EMAIL_VERIFIED would be wrong in the other direction: unverified
-						// users do get an access token and must still be able to log out.
-						.requestMatchers("/api/auth/logout").authenticated()
-						.requestMatchers("/api/send-verify-email").hasAuthority("EMAIL_NOT_VERIFIED")
-						.requestMatchers("/api/**").hasAuthority("EMAIL_VERIFIED")
-						.anyRequest().authenticated())
-				// STATELESS, not IF_REQUIRED. Auth here is a bearer token and nothing
-				// reads an HttpSession -- oauth2-client is used only to exchange a
-				// Google authorization code server-side, never for a browser login
-				// flow. With IF_REQUIRED, the request cache allocates a session while
-				// translating an unauthenticated request into a 401, so anonymous
-				// traffic could accumulate sessions nobody ever comes back for. It is
-				// also the premise csrf.disable() below rests on.
-				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-				.oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter)))
-				// Security rejects requests inside the filter chain, before any
-				// @RestControllerAdvice runs. Without both halves wired, a 401 fell back
-				// to sendError and every 403 -- including a failed EMAIL_VERIFIED check --
-				// returned the container error page instead of an ErrorResponse.
-				.exceptionHandling(exception -> exception
-						.authenticationEntryPoint(securityErrorResponder)
-						.accessDeniedHandler(securityErrorResponder));
-		return http.build();
-	}
+  @Bean
+  public SecurityFilterChain filterChain(HttpSecurity http) {
+    http.csrf(csrf -> csrf.disable()).cors(cors -> cors.configurationSource(
+        corsConfigurationSource()))
+        .authorizeHttpRequests(authorize -> authorize
+            .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+            .requestMatchers(WHITE_LIST).permitAll()
 
-	@Bean
-	public AuthenticationManager authenticationManager() {
-		DaoAuthenticationProvider authenticationProvider = new DaoAuthenticationProvider(userDetailsService);
-		authenticationProvider.setPasswordEncoder(passwordEncoder());
+            .requestMatchers("/api/users/me").authenticated()
 
-		return new ProviderManager(authenticationProvider);
-	}
+            .requestMatchers("/api/auth/logout").authenticated()
+            .requestMatchers("/api/send-verify-email").hasAuthority("EMAIL_NOT_VERIFIED")
+            .requestMatchers("/api/**").hasAuthority("EMAIL_VERIFIED")
+            .anyRequest().authenticated())
 
-	@Bean
-	public PasswordEncoder passwordEncoder() {
-		return new BCryptPasswordEncoder();
-	}
+        .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+        .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter)))
 
-	/**
-	 * Allowed origins come from config so that development patterns stay in the
-	 * local profile. {@code https://*.ngrok-free.app} with allowCredentials(true)
-	 * hands a credentialed cross-origin channel to anyone who can claim a free
-	 * ngrok subdomain -- it must never be active in a deployed environment.
-	 * Defaults to empty: an unconfigured profile allows no cross-origin traffic.
-	 */
-	@Value("${app.cors.allowed-origin-patterns:}")
-	private List<String> allowedOriginPatterns;
+        .exceptionHandling(exception -> exception
+            .authenticationEntryPoint(securityErrorResponder)
+            .accessDeniedHandler(securityErrorResponder));
+    return http.build();
+  }
 
-	@Bean
-	public CorsConfigurationSource corsConfigurationSource() {
-		CorsConfiguration configuration = new CorsConfiguration();
-		configuration.setAllowedOriginPatterns(allowedOriginPatterns);
-		configuration.setAllowedMethods(List.of(
-				"GET",
-				"POST",
-				"PUT",
-				"PATCH",
-				"DELETE",
-				"OPTIONS"));
+  @Bean
+  public AuthenticationManager authenticationManager() {
+    DaoAuthenticationProvider authenticationProvider = new DaoAuthenticationProvider(userDetailsService);
+    authenticationProvider.setPasswordEncoder(passwordEncoder());
 
-		configuration.setAllowedHeaders(List.of("*"));
+    return new ProviderManager(authenticationProvider);
+  }
 
-		configuration.setAllowCredentials(true);
+  @Bean
+  public PasswordEncoder passwordEncoder() {
+    return new BCryptPasswordEncoder();
+  }
 
-		// No exposed headers: tokens travel in the JSON body and the refresh cookie,
-		// so the Authorization header was exposed to the browser for nothing.
+  @Value("${app.cors.allowed-origin-patterns:}")
+  private List<String> allowedOriginPatterns;
 
-		UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+  @Bean
+  public CorsConfigurationSource corsConfigurationSource() {
+    CorsConfiguration configuration = new CorsConfiguration();
+    configuration.setAllowedOriginPatterns(allowedOriginPatterns);
+    configuration.setAllowedMethods(List.of(
+        "GET",
+        "POST",
+        "PUT",
+        "PATCH",
+        "DELETE",
+        "OPTIONS"));
 
-		source.registerCorsConfiguration("/**", configuration);
+    configuration.setAllowedHeaders(List.of("*"));
 
-		return source;
-	}
+    configuration.setAllowCredentials(true);
+
+    UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+
+    source.registerCorsConfiguration("/**", configuration);
+
+    return source;
+  }
 }
