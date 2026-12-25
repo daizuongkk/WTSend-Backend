@@ -101,7 +101,10 @@ public enum ErrorCode {
   MEDIA_NOT_READY(7007, HttpStatus.CONFLICT, "Media is not ready"),
   MEDIA_NOT_UPLOADED(7008, HttpStatus.CONFLICT, "Media has not been uploaded"),
   MEDIA_ALREADY_USED(7009, HttpStatus.CONFLICT, "Media has already been used"),
-
+  MEDIA_PROCESSING_FAILED(
+      7010,
+      HttpStatus.CONFLICT,
+      "Media processing failed"),
   // --- 8000-8099 storage ------------------------------------------------
   STORAGE_ERROR(8000, HttpStatus.INTERNAL_SERVER_ERROR, "Storage operation failed"),
   STORAGE_UNAVAILABLE(8001, HttpStatus.SERVICE_UNAVAILABLE, "Storage service is temporarily unavailable"),
