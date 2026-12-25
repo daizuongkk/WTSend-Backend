@@ -12,7 +12,6 @@ import com.corundumstudio.socketio.SocketIOServer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wtsend.backend.dto.response.ConversationResponse;
-import com.wtsend.backend.dto.response.ParticipantResponse;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -41,7 +40,7 @@ public class SocketRelay implements MessageListener {
 
   public void toConversation(ConversationResponse conversation, String event, Object payload) {
     toRooms(conversation.participants().stream()
-        .map(ParticipantResponse::userId)
+        .map(participant -> participant.userId())
         .map(SocketRooms::user)
         .toList(), event, payload);
   }

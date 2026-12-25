@@ -4,7 +4,6 @@ import org.springframework.beans.factory.DisposableBean;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
 
-import com.corundumstudio.socketio.SocketIOClient;
 import com.corundumstudio.socketio.SocketIOServer;
 
 import lombok.RequiredArgsConstructor;
@@ -25,7 +24,7 @@ public class SocketIOServerRunner implements CommandLineRunner, DisposableBean {
   @Override
   public void destroy() throws Exception {
 
-    server.getAllClients().forEach(SocketIOClient::disconnect);
+    server.getAllClients().forEach(client -> client.disconnect());
     server.stop();
     log.info("Socket.IO server stopped.");
   }
