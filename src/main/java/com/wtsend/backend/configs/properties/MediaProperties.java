@@ -9,6 +9,7 @@ import org.springframework.validation.annotation.Validated;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 
@@ -18,7 +19,9 @@ public record MediaProperties(
 
     @Valid @NotNull Upload upload,
 
-    @Valid @NotNull Download download
+    @Valid @NotNull Download download,
+
+    @Valid @NotNull Processing processing
 
 ) {
 
@@ -64,21 +67,44 @@ public record MediaProperties(
   }
 
   public record Processing(
-      @Positive long maxImagePixels,
       @NotNull Duration leaseDuration,
-      @Valid @NotNull Thumbnail thumbnail) {
-    public Processing {
-      if (leaseDuration == null
-          || leaseDuration.isNegative()
-          || leaseDuration.isZero()) {
-        throw new IllegalArgumentException(
-            "Processing lease duration must be positive");
-      }
-    }
+      @Positive long maxImagePixels,
+      @Valid @NotNull Thumbnail thumbnail,
+      @Valid @NotNull Video video,
+      @Valid @NotNull Pdf pdf) {
   }
 
   public record Thumbnail(
       @Positive int maxSize,
+
       @DecimalMin(value = "0.0", inclusive = false) @DecimalMax("1.0") double quality) {
+  }
+
+  public record Video(
+      @NotBlank String ffmpegPath,
+      @NotBlank String ffprobePath,
+      @NotNull Duration maxDuration,
+      @Positive long maxPixels,
+      @NotNull Duration probeTimeout,
+      @NotNull Duration thumbnailTimeout) {
+
+    public Video {
+      requirePositive(maxDuration, "maxDuration");
+      requirePositive(probeTimeout, "probeTimeout");
+      requirePositive(thumbnailTimeout, "thumbnailTimeout");
+    }
+
+    private static void requirePositive(
+        Duration value, String name) {
+
+      if (value == null || value.isZero() || value.isNegative()) {
+        throw new IllegalArgumentException(
+            name + " must be positive");
+      }
+    }
+  }
+
+  public record Pdf(
+      @Positive int maxPages) {
   }
 }
