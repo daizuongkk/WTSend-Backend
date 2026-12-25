@@ -10,9 +10,7 @@ import com.wtsend.backend.dto.PresignedUrl;
 @Service
 public interface IStorageService {
 
-  PresignedUrl presignGet(
-      String key,
-      Duration ttl);
+  PresignedUrl presignGet(String key, Duration ttl);
 
   PresignedUrl presignPut(
       String key,
@@ -21,6 +19,12 @@ public interface IStorageService {
       Duration ttl);
 
   ObjectMetadata headObject(String key);
+
+  byte[] getObject(String key);
+
+  byte[] getObjectRange(String key, long start, long end);
+
+  void putObject(String key, byte[] content, String contentType);
 
   void deleteObject(String key);
 }
