@@ -3,11 +3,13 @@ package com.wtsend.backend.dto.request;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Set;
+import java.util.UUID;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.springframework.test.util.ReflectionTestUtils;
+
+import com.wtsend.backend.dto.MessageType;
 
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
@@ -21,63 +23,120 @@ import jakarta.validation.ValidatorFactory;
  */
 class SendDirectMessageRequestTest {
 
-	private static ValidatorFactory factory;
-	private static Validator validator;
+  private static ValidatorFactory factory;
+  private static Validator validator;
 
-	@BeforeAll
-	static void openValidator() {
-		factory = Validation.buildDefaultValidatorFactory();
-		validator = factory.getValidator();
-	}
+  @BeforeAll
+  static void openValidator() {
+    factory = Validation.buildDefaultValidatorFactory();
+    validator = factory.getValidator();
+  }
 
-	@AfterAll
-	static void closeValidator() {
-		factory.close();
-	}
+  @AfterAll
+  static void closeValidator() {
+    factory.close();
+  }
 
-	private static SendDirectMessageRequest request(String recipientId, Long conversationId, String content) {
-		SendDirectMessageRequest r = new SendDirectMessageRequest();
-		ReflectionTestUtils.setField(r, "recipientId", recipientId);
-		ReflectionTestUtils.setField(r, "conversationId", conversationId);
-		ReflectionTestUtils.setField(r, "content", content);
-		return r;
-	}
+  private static SendDirectMessageRequest request(
+      String recipientId,
+      Long conversationId,
+      String content,
+      MessageType type,
+      UUID mediaId) {
 
-	private static SendDirectMessageRequest imageRequest(String recipientId, String imgUrl) {
-		SendDirectMessageRequest r = new SendDirectMessageRequest();
-		ReflectionTestUtils.setField(r, "recipientId", recipientId);
-		ReflectionTestUtils.setField(r, "imgUrl", imgUrl);
-		return r;
-	}
+    return SendDirectMessageRequest.builder()
+        .clientMessageId(UUID.randomUUID())
+        .recipientId(recipientId)
+        .conversationId(conversationId)
+        .content(content)
+        .type(type)
+        .mediaId(mediaId)
+        .build();
+  }
 
-	@Test
-	void aNullConversationIdIsValid() {
-		// The first message to a friend carries no conversation id. @NotNull here
-		// rejected it with 400, so that conversation could never be started at all.
-		Set<ConstraintViolation<SendDirectMessageRequest>> violations = validator
-				.validate(request("bob-id", null, "hi"));
+  @Test
+  void aNullConversationIdIsValid() {
+    // The first message to a friend carries no conversation id.
+    var violations = validator.validate(
+        request("bob-id", null, "hi", MessageType.TEXT, null));
 
-		assertThat(violations).isEmpty();
-	}
+    assertThat(violations).isEmpty();
+  }
 
-	@Test
-	void anImageOnlyMessageIsValid() {
-		// content was @NotBlank, so a message that is just an attached image was
-		// rejected -- yet imgUrl was accepted by the DTO and then never read.
-		assertThat(validator.validate(imageRequest("bob-id", "https://res.cloudinary.com/x.png"))).isEmpty();
-	}
+  @Test
+  void aMediaOnlyMessageIsValid() {
+    // Media is uploaded separately and referenced through mediaId.
+    var violations = validator.validate(
+        request("bob-id", 1L, null, MessageType.IMAGE, UUID.randomUUID()));
 
-	@Test
-	void aMessageWithNeitherTextNorImageIsRejected() {
-		assertThat(validator.validate(request("bob-id", null, "   ")))
-				.extracting(v -> v.getPropertyPath().toString())
-				.containsExactly("textOrImagePresent");
-	}
+    assertThat(violations).isEmpty();
+  }
 
-	@Test
-	void aRecipientIdIsStillRequired() {
-		assertThat(validator.validate(request("  ", null, "hi")))
-				.extracting(v -> v.getPropertyPath().toString())
-				.containsExactly("recipientId");
-	}
+  @Test
+  void aRecipientIdIsStillRequired() {
+    var violations = validator.validate(
+        request("  ", null, "hi", MessageType.TEXT, null));
+
+    assertThat(violations)
+        .extracting(v -> v.getPropertyPath().toString())
+        .containsExactly("recipientId");
+  }
+
+  @Test
+  void aClientMessageIdIsRequired() {
+    var request = SendDirectMessageRequest.builder()
+        .recipientId("bob-id")
+        .content("hi")
+        .type(MessageType.TEXT)
+        .build();
+
+    var violations = validator.validate(request);
+
+    assertThat(violations)
+        .extracting(v -> v.getPropertyPath().toString())
+        .containsExactly("clientMessageId");
+  }
+
+  @Test
+  void aMessageTypeIsRequired() {
+    var request = SendDirectMessageRequest.builder()
+        .clientMessageId(UUID.randomUUID())
+        .recipientId("bob-id")
+        .content("hi")
+        .build();
+
+    var violations = validator.validate(request);
+
+    assertThat(violations)
+        .extracting(v -> v.getPropertyPath().toString())
+        .containsExactly("type");
+  }
+
+  @Test
+  void contentCannotExceed16000Characters() {
+    var request = request(
+        "bob-id",
+        null,
+        "a".repeat(16001),
+        MessageType.TEXT,
+        null);
+
+    var violations = validator.validate(request);
+
+    assertThat(violations)
+        .extracting(v -> v.getPropertyPath().toString())
+        .containsExactly("content");
+  }
+
+  @Test
+  void contentAtMaximumLengthIsValid() {
+    var request = request(
+        "bob-id",
+        null,
+        "a".repeat(16000),
+        MessageType.TEXT,
+        null);
+
+    assertThat(validator.validate(request)).isEmpty();
+  }
 }

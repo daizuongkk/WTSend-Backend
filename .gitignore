@@ -35,7 +35,6 @@ build/
 
 .env
 src/main/resources/certs
-src/main/resources/application-local.properties
+src/main/resources/application-dev.properties
 
 keypair.pem
-CLAUDE.md

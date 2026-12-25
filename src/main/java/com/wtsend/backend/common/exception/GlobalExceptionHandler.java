@@ -11,6 +11,7 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
@@ -24,101 +25,125 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class GlobalExceptionHandler {
 
-	@ExceptionHandler(AppException.class)
-	public ResponseEntity<ErrorResponse> handleAppException(AppException ex, HttpServletRequest request) {
-		return respond(ex.getErrorCode(), request, ex, ex.getDetail());
-	}
+  @ExceptionHandler(AppException.class)
+  public ResponseEntity<ErrorResponse> handleAppException(AppException ex, HttpServletRequest request) {
+    return respond(ex.getErrorCode(), request, ex, ex.getDetail());
+  }
 
-	/**
-	 * The one error that carries a header. Retry-After is the only way the
-	 * client can tell a wait from a refusal, and the body is the ordinary
-	 * ErrorResponse so nothing has to special-case the shape.
-	 */
-	@ExceptionHandler(AuthRateLimit.RateLimitedException.class)
-	public ResponseEntity<ErrorResponse> handleRateLimited(AuthRateLimit.RateLimitedException ex,
-			HttpServletRequest request) {
-		// Through respond() so the logging and the body stay in one place; only the
-		// header is added on top.
-		ResponseEntity<ErrorResponse> response = respond(ErrorCode.TOO_MANY_REQUESTS, request, ex,
-				"retryAfter=" + ex.getRetryAfterSeconds());
+  @ExceptionHandler(IllegalArgumentException.class)
+  public ResponseEntity<ErrorResponse> handleIllegalArgument(
+      IllegalArgumentException ex,
+      HttpServletRequest request) {
+    return respond(ErrorCode.MALFORMED_REQUEST, request, ex, ex.getMessage());
+  }
 
-		return ResponseEntity.status(response.getStatusCode())
-				.header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()))
-				.body(response.getBody());
-	}
+  @ExceptionHandler(HandlerMethodValidationException.class)
+  public ResponseEntity<ErrorResponse> handleMethodValidation(
+      HandlerMethodValidationException ex,
+      HttpServletRequest request) {
 
-	@ExceptionHandler(MethodArgumentNotValidException.class)
-	public ResponseEntity<ErrorResponse> handleValidation(MethodArgumentNotValidException ex,
-			HttpServletRequest request) {
-		Map<String, String> errors = new HashMap<>();
-		ex.getBindingResult().getFieldErrors()
-				.forEach(error -> errors.put(error.getField(), error.getDefaultMessage()));
+    ErrorCode errorCode = ex.isForReturnValue()
+        ? ErrorCode.UNCATEGORIZED
+        : ErrorCode.CONSTRAINT_VIOLATION;
 
-		log.warn("[{}] {} {} -> {}", ErrorCode.VALIDATION_FAILED.getCode(), ErrorCode.VALIDATION_FAILED,
-				request.getRequestURI(), errors);
+    return respond(errorCode, request, ex, null);
+  }
 
-		return ResponseEntity.status(ErrorCode.VALIDATION_FAILED.getStatus())
-				.body(ErrorResponse.of(ErrorCode.VALIDATION_FAILED, request.getRequestURI(), errors));
-	}
+  @ExceptionHandler(StorageException.class)
+  public ResponseEntity<ErrorResponse> handleStorageException(
+      StorageException ex,
+      HttpServletRequest request) {
+    return respond(ErrorCode.STORAGE_ERROR, request, ex, null);
+  }
 
-	/** Violations on {@code @RequestParam} / {@code @PathVariable} (needs {@code @Validated}). */
-	@ExceptionHandler(ConstraintViolationException.class)
-	public ResponseEntity<ErrorResponse> handleConstraintViolation(ConstraintViolationException ex,
-			HttpServletRequest request) {
-		Map<String, String> errors = new HashMap<>();
-		ex.getConstraintViolations()
-				.forEach(v -> errors.put(v.getPropertyPath().toString(), v.getMessage()));
+  @ExceptionHandler(StorageObjectNotFoundException.class)
+  public ResponseEntity<ErrorResponse> handleStorageObjectNotFound(
+      StorageObjectNotFoundException ex,
+      HttpServletRequest request) {
+    return respond(
+        ErrorCode.STORAGE_OBJECT_NOT_FOUND,
+        request,
+        ex,
+        ex.getMessage());
+  }
 
-		log.warn("[{}] {} {} -> {}", ErrorCode.CONSTRAINT_VIOLATION.getCode(), ErrorCode.CONSTRAINT_VIOLATION,
-				request.getRequestURI(), errors);
+  @ExceptionHandler(AuthRateLimit.RateLimitedException.class)
+  public ResponseEntity<ErrorResponse> handleRateLimited(AuthRateLimit.RateLimitedException ex,
+      HttpServletRequest request) {
 
-		return ResponseEntity.status(ErrorCode.CONSTRAINT_VIOLATION.getStatus())
-				.body(ErrorResponse.of(ErrorCode.CONSTRAINT_VIOLATION, request.getRequestURI(), errors));
-	}
+    ResponseEntity<ErrorResponse> response = respond(ErrorCode.TOO_MANY_REQUESTS, request, ex,
+        "retryAfter=" + ex.getRetryAfterSeconds());
 
-	@ExceptionHandler(AccessDeniedException.class)
-	public ResponseEntity<ErrorResponse> handleAccessDenied(AccessDeniedException ex, HttpServletRequest request) {
-		return respond(ErrorCode.ACCESS_DENIED, request, ex, null);
-	}
+    return ResponseEntity.status(response.getStatusCode())
+        .header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()))
+        .body(response.getBody());
+  }
 
-	@ExceptionHandler(AuthenticationException.class)
-	public ResponseEntity<ErrorResponse> handleAuthentication(AuthenticationException ex,
-			HttpServletRequest request) {
-		return respond(ErrorCode.UNAUTHENTICATED, request, ex, null);
-	}
+  @ExceptionHandler(MethodArgumentNotValidException.class)
+  public ResponseEntity<ErrorResponse> handleValidation(MethodArgumentNotValidException ex,
+      HttpServletRequest request) {
+    Map<String, String> errors = new HashMap<>();
+    ex.getBindingResult().getFieldErrors()
+        .forEach(error -> errors.put(error.getField(), error.getDefaultMessage()));
 
-	@ExceptionHandler({ HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class })
-	public ResponseEntity<ErrorResponse> handleMalformedRequest(Exception ex, HttpServletRequest request) {
-		return respond(ErrorCode.MALFORMED_REQUEST, request, ex, null);
-	}
+    log.warn("[{}] {} {} -> {}", ErrorCode.VALIDATION_FAILED.getCode(), ErrorCode.VALIDATION_FAILED,
+        request.getRequestURI(), errors);
 
-	@ExceptionHandler(MaxUploadSizeExceededException.class)
-	public ResponseEntity<ErrorResponse> handleMaxUploadSize(MaxUploadSizeExceededException ex,
-			HttpServletRequest request) {
-		return respond(ErrorCode.FILE_TOO_LARGE, request, ex, null);
-	}
+    return ResponseEntity.status(ErrorCode.VALIDATION_FAILED.getStatus())
+        .body(ErrorResponse.of(ErrorCode.VALIDATION_FAILED, request.getRequestURI(), errors));
+  }
 
-	@ExceptionHandler(Exception.class)
-	public ResponseEntity<ErrorResponse> handleUncategorized(Exception ex, HttpServletRequest request) {
-		return respond(ErrorCode.UNCATEGORIZED, request, ex, null);
-	}
+  @ExceptionHandler(ConstraintViolationException.class)
+  public ResponseEntity<ErrorResponse> handleConstraintViolation(ConstraintViolationException ex,
+      HttpServletRequest request) {
+    Map<String, String> errors = new HashMap<>();
+    ex.getConstraintViolations()
+        .forEach(v -> errors.put(v.getPropertyPath().toString(), v.getMessage()));
 
-	/**
-	 * Single exit point: the client only ever sees the ErrorCode's static
-	 * message, while the stack trace and any diagnostic detail stay server-side.
-	 * 5xx logs the cause, 4xx logs one line -- expected client errors should not
-	 * fill the log with stack traces.
-	 */
-	private static ResponseEntity<ErrorResponse> respond(ErrorCode errorCode, HttpServletRequest request,
-			Exception ex, String detail) {
-		String path = request.getRequestURI();
+    log.warn("[{}] {} {} -> {}", ErrorCode.CONSTRAINT_VIOLATION.getCode(), ErrorCode.CONSTRAINT_VIOLATION,
+        request.getRequestURI(), errors);
 
-		if (errorCode.getStatus().is5xxServerError()) {
-			log.error("[{}] {} {} {}", errorCode.getCode(), errorCode, path, detail == null ? "" : detail, ex);
-		} else {
-			log.warn("[{}] {} {} {}", errorCode.getCode(), errorCode, path, detail == null ? "" : detail);
-		}
+    return ResponseEntity.status(ErrorCode.CONSTRAINT_VIOLATION.getStatus())
+        .body(ErrorResponse.of(ErrorCode.CONSTRAINT_VIOLATION, request.getRequestURI(), errors));
+  }
 
-		return ResponseEntity.status(errorCode.getStatus()).body(ErrorResponse.of(errorCode, path));
-	}
+  @ExceptionHandler(AccessDeniedException.class)
+  public ResponseEntity<ErrorResponse> handleAccessDenied(AccessDeniedException ex, HttpServletRequest request) {
+    return respond(ErrorCode.ACCESS_DENIED, request, ex, null);
+  }
+
+  @ExceptionHandler(AuthenticationException.class)
+  public ResponseEntity<ErrorResponse> handleAuthentication(AuthenticationException ex,
+      HttpServletRequest request) {
+    return respond(ErrorCode.UNAUTHENTICATED, request, ex, null);
+  }
+
+  @ExceptionHandler({ HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class })
+  public ResponseEntity<ErrorResponse> handleMalformedRequest(Exception ex, HttpServletRequest request) {
+    return respond(ErrorCode.MALFORMED_REQUEST, request, ex, null);
+  }
+
+  @ExceptionHandler(MaxUploadSizeExceededException.class)
+  public ResponseEntity<ErrorResponse> handleMaxUploadSize(MaxUploadSizeExceededException ex,
+      HttpServletRequest request) {
+    return respond(ErrorCode.FILE_TOO_LARGE, request, ex, null);
+  }
+
+  @ExceptionHandler(Exception.class)
+  public ResponseEntity<ErrorResponse> handleUncategorized(Exception ex, HttpServletRequest request) {
+    return respond(ErrorCode.UNCATEGORIZED, request, ex, null);
+  }
+
+  private static ResponseEntity<ErrorResponse> respond(ErrorCode errorCode, HttpServletRequest request,
+      Exception ex, String detail) {
+    String path = request.getRequestURI();
+
+    if (errorCode.getStatus().is5xxServerError()) {
+      log.error("[{}] {} {} {}", errorCode.getCode(), errorCode, path, detail == null ? "" : detail, ex);
+    } else {
+      log.warn("[{}] {} {} {}", errorCode.getCode(), errorCode, path, detail == null ? "" : detail);
+    }
+
+    return ResponseEntity.status(errorCode.getStatus()).body(ErrorResponse.of(errorCode, path));
+  }
 }

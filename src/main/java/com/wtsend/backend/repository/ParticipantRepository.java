@@ -12,6 +12,9 @@ import com.wtsend.backend.model.Message;
 import com.wtsend.backend.model.Participant;
 
 public interface ParticipantRepository extends JpaRepository<Participant, Long> {
+
+  boolean existsByConversationIdAndUserId(Long conversationId, String userId);
+
   Optional<Participant> findByConversationIdAndUserId(Long id, String userId);
 
   /**

@@ -99,8 +99,6 @@ public class EmailService implements IEmailService {
 
 		PasswordResetToken existingToken = passwordResetTokenRepo.findByUserId(user.getId()).orElse(null);
 
-		// Outside the try for the same reason as the verification cooldown: a
-		// blanket catch would swallow it and the client would never see it.
 		if (existingToken != null && existingToken.getCooldownUntil() != null &&
 				existingToken.getCooldownUntil().isAfter(Instant.now())) {
 
@@ -118,16 +116,7 @@ public class EmailService implements IEmailService {
 						"resetPasswordLink", frontendUrl + "/reset-password?token=" + token)))
 				.build();
 
-		// The token is stored BEFORE the send and the cooldown only after it.
-		// Storing both afterwards meant a Redis failure between the two left the
-		// user holding a mail whose link pointed at a token that did not exist --
-		// and the retry sent another, so five attempts produced five dead links
-		// and nothing recorded. Writing the cooldown up front would have traded
-		// that for the opposite fault: the retry would read its own cooldown, be
-		// reported as a success, and the mail would never go at all.
-		//
-		// Only one live reset link per user, hence the delete: issuing a second
-		// must retire the first, or an older link stays usable for its full TTL.
+
 		passwordResetTokenRepo.deleteAllByUserId(user.getId());
 		PasswordResetToken issued = passwordResetTokenRepo.save(PasswordResetToken.builder()
 				.token(token)
@@ -149,10 +138,6 @@ public class EmailService implements IEmailService {
 		log.info("Password reset email sent successfully. EmailId={}, To={}", response.getId(), user.getEmail());
 	}
 
-	/**
-	 * Consumes the token and returns the user it belongs to. The caller sets the
-	 * new password: this class owns tokens and mail, not credentials.
-	 */
 	@Override
 	public User consumePasswordResetToken(String token) {
 		PasswordResetToken tokenEntity = passwordResetTokenRepo.findByToken(token)
@@ -162,7 +147,6 @@ public class EmailService implements IEmailService {
 				.orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND)
 						.withDetail("id=" + tokenEntity.getUserId() + " (referenced by a password reset token)"));
 
-		// Single use. Deleting by user id as well clears any sibling left behind.
 		passwordResetTokenRepo.deleteAllByUserId(user.getId());
 		passwordResetTokenRepo.delete(tokenEntity);
 
@@ -174,8 +158,6 @@ public class EmailService implements IEmailService {
 
 		EmailVerificationToken existingToken = emailVerificationTokenRepo.findByUserId(user.getId()).orElse(null);
 
-		// Checked outside the try: a blanket catch here used to swallow this, so the
-		// cooldown could never reach the client.
 		if (existingToken != null && existingToken.getCooldownUntil() != null &&
 				existingToken.getCooldownUntil().isAfter(Instant.now())) {
 
@@ -196,13 +178,6 @@ public class EmailService implements IEmailService {
 						"verifyLink", frontendUrl + "/email-verify?token=" + token)))
 				.build();
 
-		// The token is stored BEFORE the send and the cooldown only after it.
-		// Storing both afterwards meant a Redis failure between the two left the
-		// user holding a mail whose link pointed at a token that did not exist --
-		// and the retry sent another, so five attempts produced five dead links
-		// and nothing recorded. Writing the cooldown up front would have traded
-		// that for the opposite fault: the retry would read its own cooldown, be
-		// reported as a success, and the mail would never go at all.
 		emailVerificationTokenRepo.deleteAllByUserId(user.getId());
 		EmailVerificationToken issued = emailVerificationTokenRepo
 				.save(EmailVerificationToken.builder().token(token).userId(user.getId()).expiresIn(15L).build());
