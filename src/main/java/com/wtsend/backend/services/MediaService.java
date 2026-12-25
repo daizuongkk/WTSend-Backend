@@ -1,6 +1,5 @@
 package com.wtsend.backend.services;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -14,6 +13,7 @@ import org.springframework.stereotype.Service;
 import com.google.common.net.MediaType;
 import com.wtsend.backend.common.exception.AppException;
 import com.wtsend.backend.common.exception.ErrorCode;
+import com.wtsend.backend.configs.properties.MediaProperties;
 import com.wtsend.backend.dto.ObjectMetadata;
 import com.wtsend.backend.dto.PresignedUrl;
 import com.wtsend.backend.dto.request.InitUploadRequest;
@@ -34,10 +34,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class MediaService implements IMediaService {
 
-  private static final Duration PUT_TTL = Duration.ofMinutes(10);
-  private static final Duration GET_TTL = Duration.ofMinutes(10);
-
-  private static final long MB = 1024L * 1024;
+  private final MediaProperties mediaProperties;
 
   private static final Map<MediaType, String> EXT = Map.of(
       MediaType.create("image", "jpg"), ".jpg",
@@ -80,7 +77,7 @@ public class MediaService implements IMediaService {
         media.getStorageKey(),
         req.contentType(),
         req.size(),
-        PUT_TTL);
+        mediaProperties.upload().ttl());
 
     return new InitUploadResponse(
         media.getId(),
@@ -126,7 +123,7 @@ public class MediaService implements IMediaService {
 
     return storageService.presignGet(
         media.getStorageKey(),
-        GET_TTL);
+        mediaProperties.download().ttl());
   }
 
   @Override
@@ -194,14 +191,16 @@ public class MediaService implements IMediaService {
 
   @SuppressWarnings("null")
   private long maxSizeFor(MediaType type) {
+    var upload = mediaProperties.upload();
+
     if (type.is(MediaType.ANY_IMAGE_TYPE)) {
-      return 10 * MB;
+      return upload.maxImageSize().toBytes();
     }
 
     if (type.is(MediaType.ANY_VIDEO_TYPE)) {
-      return 100 * MB;
+      return upload.maxVideoSize().toBytes();
     }
 
-    return 20 * MB;
+    return upload.maxDocumentSize().toBytes();
   }
 }
