@@ -1,6 +1,5 @@
 package com.wtsend.backend.libs.mapper;
 
-import org.modelmapper.ModelMapper;
 import org.springframework.stereotype.Component;
 
 import com.wtsend.backend.dto.response.ParticipantResponse;
@@ -12,7 +11,6 @@ import lombok.RequiredArgsConstructor;
 @Component
 @RequiredArgsConstructor
 public class ParticipantMapper {
-  private final ModelMapper mapper;
 
   public ParticipantResponse toResponse(Participant participant) {
 
