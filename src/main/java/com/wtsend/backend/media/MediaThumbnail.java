@@ -1,7 +1,9 @@
 package com.wtsend.backend.media;
 
+import com.google.common.net.MediaType;
+
 public record MediaThumbnail(
     byte[] content,
-    String contentType,
+    MediaType contentType,
     String extension) {
 }

@@ -8,6 +8,7 @@ import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import com.wtsend.backend.dto.request.InitUploadRequest;
+import com.wtsend.backend.media.MediaFailureReason;
 import com.wtsend.backend.model.enums.MediaStatus;
 
 import jakarta.persistence.Column;
@@ -50,11 +51,22 @@ public class Media {
   private String thumbnailKey;
   @Enumerated(EnumType.STRING)
   private MediaStatus status;
-  private Integer width;
-  private Integer height;
   private Integer durationSec;
-  private String failReason;
+  @Enumerated(EnumType.STRING)
+  @Column(length = 64)
+  private MediaFailureReason failReason;
 
+  private Integer width;
+
+  private Integer height;
+
+  private Long durationMs;
+
+  private Integer pageCount;
+
+  private UUID processingToken;
+  private Instant processingLeaseUntil;
+  private int processingAttempts;
   @CreatedDate
   @Column(updatable = false)
   private Instant createdAt;

@@ -77,11 +77,11 @@ public class ConversationService implements IConversationService {
     List<User> strangers = friendRepo.findNonFriendsAmong(userId, memberIds);
     if (!strangers.isEmpty())
       throw new AppException(ErrorCode.CANNOT_CONVERSE_WITH_STRANGER)
-          .withDetail("memberIds=" + strangers.stream().map(User::getId).toList());
+          .withDetail("memberIds=" + strangers.stream().map(u -> u.getId()).toList());
 
     List<User> members = userRepository.findAllById(memberIds);
     if (members.size() != memberIds.size()) {
-      List<String> found = members.stream().map(User::getId).toList();
+      List<String> found = members.stream().map(u -> u.getId()).toList();
 
       throw new AppException(ErrorCode.USER_NOT_FOUND)
           .withDetail("memberIds not found=" + memberIds.stream().filter(id -> !found.contains(id)).toList());

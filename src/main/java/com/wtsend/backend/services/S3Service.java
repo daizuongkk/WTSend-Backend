@@ -1,5 +1,6 @@
 package com.wtsend.backend.services;
 
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
 
@@ -18,6 +19,7 @@ import com.wtsend.backend.services.interfaces.IStorageService;
 
 import lombok.RequiredArgsConstructor;
 import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.core.sync.ResponseTransformer;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
@@ -31,6 +33,24 @@ public class S3Service implements IStorageService {
   private final S3Client s3;
 
   private final S3Properties properties;
+
+  @Override
+  public void downloadObject(String key, Path destination) {
+    try {
+      s3.getObject(
+          request -> request
+              .bucket(properties.bucketName())
+              .key(key),
+          ResponseTransformer.toFile(destination));
+
+    } catch (S3Exception ex) {
+      throw translateException(key, ex);
+
+    } catch (SdkClientException ex) {
+      throw new StorageException(
+          "Could not download storage object", ex);
+    }
+  }
 
   @Override
   public PresignedUrl presignGet(

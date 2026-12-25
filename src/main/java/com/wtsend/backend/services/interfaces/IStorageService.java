@@ -1,5 +1,6 @@
 package com.wtsend.backend.services.interfaces;
 
+import java.nio.file.Path;
 import java.time.Duration;
 
 import org.springframework.stereotype.Service;
@@ -25,6 +26,8 @@ public interface IStorageService {
   byte[] getObjectRange(String key, long start, long end);
 
   void putObject(String key, byte[] content, String contentType);
+
+  void downloadObject(String key, Path destination);
 
   void deleteObject(String key);
 }
