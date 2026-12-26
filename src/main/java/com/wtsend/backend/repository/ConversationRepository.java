@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import com.wtsend.backend.model.Conversation;
+import com.wtsend.backend.model.Message;
 import com.wtsend.backend.model.enums.ConversationType;
 
 public interface ConversationRepository extends JpaRepository<Conversation, Long> {
@@ -80,4 +81,6 @@ public interface ConversationRepository extends JpaRepository<Conversation, Long
   @Modifying(clearAutomatically = true, flushAutomatically = true)
   @Query("UPDATE Conversation c SET c.lastMessageAt = :time, c.lastMessage.id = :messageId WHERE c.id = :id")
   void updateLastMessage(@Param("id") Long id, @Param("time") Instant time, @Param("messageId") Long messageId);
+
+  Optional<Conversation> findByIdAndDirectKeyAndType(Long conversationId, String directKey, ConversationType direct);
 }

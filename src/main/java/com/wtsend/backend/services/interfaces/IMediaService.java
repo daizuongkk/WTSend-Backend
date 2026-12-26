@@ -19,4 +19,6 @@ public interface IMediaService {
 
   MediaResponse get(String userId, UUID id);
 
+  Media getSendableForUpdate(String userId, UUID mediaId);
+
 }

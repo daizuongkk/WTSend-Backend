@@ -9,6 +9,8 @@ import java.util.UUID;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.google.common.net.MediaType;
 import com.wtsend.backend.common.exception.AppException;
@@ -27,7 +29,6 @@ import com.wtsend.backend.repository.MediaRepository;
 import com.wtsend.backend.services.interfaces.IMediaService;
 import com.wtsend.backend.services.interfaces.IStorageService;
 
-import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 
 @Service
@@ -124,6 +125,27 @@ public class MediaService implements IMediaService {
     return storageService.presignGet(
         media.getStorageKey(),
         mediaProperties.download().ttl());
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Media getSendableForUpdate(
+      String userId,
+      UUID mediaId) {
+
+    Media media = repo.findByIdForUpdate(mediaId)
+        .orElseThrow(() -> new AppException(
+            ErrorCode.MEDIA_NOT_FOUND));
+
+    if (!media.getOwnerId().equals(userId)) {
+      throw new AppException(ErrorCode.NOT_MEDIA_OWNER);
+    }
+
+    if (media.getStatus() != MediaStatus.READY) {
+      throw new AppException(ErrorCode.MEDIA_NOT_READY);
+    }
+
+    return media;
   }
 
   @Override

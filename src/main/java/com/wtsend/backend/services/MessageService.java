@@ -3,12 +3,9 @@ package com.wtsend.backend.services;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.dao.CannotAcquireLockException;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -19,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.wtsend.backend.common.exception.AppException;
 import com.wtsend.backend.common.exception.ErrorCode;
+import com.wtsend.backend.dto.MessageType;
 import com.wtsend.backend.dto.request.SendDirectMessageRequest;
 import com.wtsend.backend.dto.request.SendGroupMessageRequest;
 import com.wtsend.backend.dto.response.AttachmentResponse;
@@ -64,93 +62,77 @@ public class MessageService implements IMessageService {
   IMediaService mediaService;
 
   @Override
-  public AttachmentResponse getAttachmentUrl(Long messageId, String userId) {
-    Message m = messageRepo.findViewableWithMedia(messageId, userId)
-        .orElseThrow(() -> new AppException(ErrorCode.MESSAGE_NOT_FOUND));
-
-    return AttachmentResponse.builder()
-        .presignedUrlResponse(mediaService.presignDownload(m
-            .getMedia()))
-        .messageId(messageId)
-        .build();
-  }
-
-  @Override
-  @Retryable(retryFor = { CannotAcquireLockException.class,
-      PessimisticLockingFailureException.class,
-
-      DataIntegrityViolationException.class }, maxAttempts = 3, backoff = @Backoff(delay = 100, multiplier = 2))
-  public MessageResponse sendDirectMessage(SendDirectMessageRequest request, String senderId) {
+  @Retryable(retryFor = PessimisticLockingFailureException.class, maxAttempts = 3, backoff = @Backoff(delay = 100, multiplier = 2, random = true))
+  public MessageResponse sendDirectMessage(
+      SendDirectMessageRequest request,
+      String senderId) {
 
     String recipientId = request.recipientId();
 
-    if (senderId.equals(recipientId))
-      throw new AppException(ErrorCode.CANNOT_CONVERSE_WITH_SELF).withDetail("senderId=" + senderId);
+    if (senderId.equals(recipientId)) {
+      throw new AppException(
+          ErrorCode.CANNOT_CONVERSE_WITH_SELF);
+    }
 
-    if (!friendRepo.existsFriendship(senderId, recipientId))
-      throw new AppException(ErrorCode.NOT_FRIENDS).withDetail("recipientId=" + recipientId);
+    if (!friendRepo.existsFriendship(senderId, recipientId)) {
+      throw new AppException(ErrorCode.NOT_FRIENDS);
+    }
 
-    Conversation conversation = (request.conversationId() == null)
+    Conversation conversation = request.conversationId() == null
         ? findOrCreateDirect(senderId, recipientId)
-        : verifyExistingDirect(request.conversationId(), senderId, recipientId);
+        : verifyExistingDirect(
+            request.conversationId(),
+            senderId,
+            recipientId);
 
-    Optional<Message> dup = messageRepo.findByConversationIdAndSender_IdAndClientMessageId(
-        conversation.getId(), senderId, request.clientMessageId());
-
-    if (dup.isPresent())
-      return messageMapper.toResponse(dup.get());
-
-    Message message = messageRepo.save(Message.builder()
-        .sender(userRepository.getReferenceById(senderId))
-        .conversation(conversation)
-        .type(request.type())
-        .clientMessageId(request.clientMessageId())
-        .content(request.content())
-        .media(resolveMedia(request.mediaId(), senderId))
-        .build());
-
-    return publishNewMessage(conversation, message, senderId);
+    return persistMessage(
+        conversation,
+        senderId,
+        new MessageCommand(
+            request.clientMessageId(),
+            request.type(),
+            request.content(),
+            request.mediaId()));
   }
 
   @Override
-  @Retryable(retryFor = { CannotAcquireLockException.class,
-      PessimisticLockingFailureException.class }, maxAttempts = 3, backoff = @Backoff(delay = 100, multiplier = 2))
-  public MessageResponse sendGroupMessage(SendGroupMessageRequest request, String senderId) {
+  @Retryable(retryFor = PessimisticLockingFailureException.class, maxAttempts = 3, backoff = @Backoff(delay = 100, multiplier = 2, random = true))
+  public MessageResponse sendGroupMessage(
+      SendGroupMessageRequest request,
+      String senderId) {
+
     Long conversationId = request.conversationId();
 
-    Conversation conversation = conversationRepo.findByIdWithGraph(conversationId)
-        .orElseThrow(() -> new AppException(ErrorCode.CONVERSATION_NOT_FOUND).withDetail("id=" + conversationId));
+    Conversation conversation = conversationRepo
+        .findById(conversationId)
+        .orElseThrow(() -> new AppException(
+            ErrorCode.CONVERSATION_NOT_FOUND));
 
-    if (conversation.getType() != ConversationType.GROUP)
-      throw new AppException(ErrorCode.CONVERSATION_INVALID_TYPE);
+    if (conversation.getType() != ConversationType.GROUP) {
+      throw new AppException(
+          ErrorCode.CONVERSATION_INVALID_TYPE);
+    }
 
-    participantRepo.existsByConversationIdAndUserId(conversationId, senderId);
+    ensureParticipant(conversationId, senderId);
 
-    Optional<Message> dup = messageRepo.findByConversationIdAndSender_IdAndClientMessageId(
-        conversation.getId(), senderId, request.clientMessageId());
-
-    if (dup.isPresent())
-      return messageMapper.toResponse(dup.get());
-
-    Message message = messageRepo.save(Message.builder()
-        .sender(userRepository.getReferenceById(senderId))
-        .conversation(conversation)
-        .clientMessageId(request.clientMessageId())
-        .content(request.content())
-        .media(resolveMedia(request.mediaId(), senderId))
-        .build());
-
-    return publishNewMessage(conversation, message, senderId);
+    return persistMessage(
+        conversation,
+        senderId,
+        new MessageCommand(
+            request.clientMessageId(),
+            request.type(),
+            request.content(),
+            request.mediaId()));
   }
 
   private Media resolveMedia(UUID mediaId, String senderId) {
     if (mediaId == null)
       return null;
 
-    Media m = mediaService.getSendable(senderId, mediaId);
+    Media m = mediaService.getSendableForUpdate(senderId, mediaId);
 
     if (messageRepo.existsByMediaId(mediaId))
-      throw new AppException(ErrorCode.MEDIA_NOT_READY);
+      throw new AppException(ErrorCode.MEDIA_ALREADY_USED);
 
     return m;
   }
@@ -162,25 +144,28 @@ public class MessageService implements IMessageService {
             userRepository.getReferenceById(recipientId))));
   }
 
-  private Conversation verifyExistingDirect(Long id, String a, String b) {
-    if (conversationRepo.isMembersOf(id, ConversationType.DIRECT, a, b))
-      return conversationRepo.getReferenceById(id);
-    Conversation c = conversationRepo.findById(id).orElseThrow(() -> new AppException(ErrorCode.CONVERSATION_NOT_FOUND)
-        .withDetail("id=" + id));
-    if (c.getType() != ConversationType.DIRECT)
-      throw new AppException(ErrorCode.CONVERSATION_INVALID_TYPE);
+  private Conversation verifyExistingDirect(
+      Long conversationId,
+      String senderId,
+      String recipientId) {
 
-    return c;
+    String directKey = Conversation.directKeyOf(
+        senderId, recipientId);
+
+    return conversationRepo
+        .findByIdAndDirectKeyAndType(
+            conversationId,
+            directKey,
+            ConversationType.DIRECT)
+        .orElseThrow(() -> new AppException(
+            ErrorCode.CONVERSATION_NOT_FOUND)
+            .withDetail("id=" + conversationId));
   }
 
   private MessageResponse publishNewMessage(Conversation conversation, Message message, String senderId) {
     MessageResponse messageDto = messageMapper.toResponse(message);
-    Instant sentAt = message.getCreatedAt();
 
-    Long conversationId = conversation.getId();
-    conversationRepo.updateLastMessage(conversationId, sentAt, message.getId());
-    participantRepo.incrementUnreadCountsForOthers(conversationId, senderId);
-    participantRepo.resetUnreadCountForSender(conversationId, senderId);
+    Long conversationId = updateConversationState(message, senderId);
 
     ConversationResponse conversationDto = conversationMapper.toResponse(
         conversationRepo.findByIdWithGraph(conversationId)
@@ -192,34 +177,144 @@ public class MessageService implements IMessageService {
     return messageDto;
   }
 
+  private Long updateConversationState(
+      Message message,
+      String senderId) {
+
+    Long conversationId = message.getConversation().getId();
+
+    conversationRepo.updateLastMessage(
+        conversationId,
+        message.getCreatedAt(),
+        message.getId());
+
+    participantRepo.incrementUnreadCountsForOthers(conversationId, senderId);
+
+    participantRepo.resetUnreadCountForSender(conversationId, senderId);
+
+    return conversationId;
+  }
+
   @Override
   @Transactional(readOnly = true)
-  public MessagesResponse getMessages(Long conversationId, String userId, int limit, String cursor) {
+  public MessagesResponse getMessages(
+      Long conversationId,
+      String userId,
+      int limit,
+      String cursor) {
 
-    if (participantRepo.findByConversationIdAndUserId(conversationId, userId).isEmpty())
-      throw new AppException(ErrorCode.CONVERSATION_ACCESS_DENIED)
-          .withDetail("conversationId=" + conversationId + " userId=" + userId);
+    ensureParticipant(conversationId, userId);
 
     MessageCursor position = MessageCursor.parse(cursor);
     Pageable pageable = PageRequest.of(0, limit + 1);
-    List<Message> messages = position != null
-        ? messageRepo.findPageOlderThan(conversationId, position.createdAt(), position.id(), pageable)
-        : messageRepo.findNewestPage(conversationId, pageable);
 
-    String nextCursor = null;
+    List<Message> messages = position == null
+        ? messageRepo.findNewestPage(
+            conversationId, pageable)
+        : messageRepo.findPageOlderThan(
+            conversationId,
+            position.createdAt(),
+            position.id(),
+            pageable);
 
-    if (messages.size() > limit) {
+    boolean hasMore = messages.size() > limit;
 
-      messages = new ArrayList<>(messages.subList(0, limit));
-      Message oldestKept = messages.get(limit - 1);
-      nextCursor = new MessageCursor(oldestKept.getCreatedAt(), oldestKept.getId()).encode();
+    List<Message> page = hasMore
+        ? messages.subList(0, limit)
+        : messages;
+
+    String nextCursor = hasMore
+        ? encodeCursor(page.getLast())
+        : null;
+
+    return MessagesResponse.builder()
+        .messages(page.reversed().stream()
+            .map(messageMapper::toResponse)
+            .toList())
+        .nextCursor(nextCursor)
+        .build();
+  }
+
+  private String encodeCursor(Message message) {
+    return new MessageCursor(
+        message.getCreatedAt(),
+        message.getId())
+        .encode();
+  }
+
+  private void ensureParticipant(
+      Long conversationId,
+      String userId) {
+
+    if (!participantRepo.existsByConversationIdAndUserId(
+        conversationId, userId)) {
+
+      throw new AppException(
+          ErrorCode.CONVERSATION_ACCESS_DENIED)
+          .withDetail(
+              "conversationId=" + conversationId
+                  + " userId=" + userId);
+    }
+  }
+
+  private record MessageCommand(
+      UUID clientMessageId,
+      MessageType type,
+      String content,
+      UUID mediaId) {
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public AttachmentResponse getAttachmentUrl(
+      Long messageId,
+      String userId) {
+
+    Message message = messageRepo
+        .findViewableWithMedia(messageId, userId)
+        .orElseThrow(() -> new AppException(
+            ErrorCode.MESSAGE_NOT_FOUND));
+
+    Media media = message.getMedia();
+
+    if (media == null) {
+      throw new AppException(
+          ErrorCode.MEDIA_NOT_FOUND);
     }
 
-    List<MessageResponse> messageResponses = messages.reversed().stream()
-        .map(messageMapper::toResponse)
-        .toList();
+    return AttachmentResponse.builder()
+        .messageId(messageId)
+        .presignedUrl(mediaService.presignDownload(media))
+        .build();
+  }
 
-    return MessagesResponse.builder().messages(messageResponses).nextCursor(nextCursor).build();
+  private MessageResponse persistMessage(
+      Conversation conversation,
+      String senderId,
+      MessageCommand command) {
+
+    var existing = messageRepo
+        .findByConversationIdAndSender_IdAndClientMessageId(
+            conversation.getId(),
+            senderId,
+            command.clientMessageId());
+
+    if (existing.isPresent()) {
+      return messageMapper.toResponse(existing.get());
+    }
+
+    Message message = messageRepo.save(
+        Message.builder()
+            .sender(userRepository.getReferenceById(senderId))
+            .conversation(conversation)
+            .type(command.type())
+            .clientMessageId(command.clientMessageId())
+            .content(command.content())
+            .media(resolveMedia(command.mediaId(), senderId))
+            .build());
+
+    return publishNewMessage(
+        conversation, message, senderId);
   }
 
 }

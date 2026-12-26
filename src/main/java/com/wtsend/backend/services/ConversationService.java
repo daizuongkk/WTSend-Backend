@@ -49,7 +49,6 @@ public class ConversationService implements IConversationService {
   }
 
   @Override
-
   @Transactional(readOnly = true)
   public List<ConversationResponse> getConversations(String userId) {
     List<Conversation> conversations = conversationRepo.findConversations(userId);
